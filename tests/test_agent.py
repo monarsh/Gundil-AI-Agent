@@ -238,3 +238,15 @@ def test_openrouter_empty_answer_is_error(tmp_path):
     s = Settings(llm_provider="openrouter", openrouter_api_key="k", db_path=str(tmp_path / "e.db"))
     with pytest.raises(LLMError, match="empty answer"):
         LLMClient(s, httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])
+
+
+def test_ollama_missing_model_suggests_name(tmp_path):
+    def handler(request):
+        if request.url.path == "/api/tags":
+            models = [{"name": "qwen3.5:2b-q4_K_M"}, {"name": "nomic-embed-text:latest"}]
+            return httpx.Response(200, json={"models": models})
+        return httpx.Response(404, json={"error": "model 'qwen3.5:2b-q4_K_' not found"})
+
+    s = Settings(llm_provider="ollama", ollama_chat_model="qwen3.5:2b-q4_K_", db_path=str(tmp_path / "m.db"))
+    with pytest.raises(LLMError, match=r"Did you mean qwen3\.5:2b-q4_K_M\?.*Pulled models"):
+        LLMClient(s, httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])

@@ -119,8 +119,7 @@ class LLMClient:
             body.pop("think")  # model has no thinking mode
             r = self._post(url, body)
         if r.status_code == 404:
-            raise LLMError(f"Ollama model {self.s.ollama_chat_model} is not pulled. "
-                           f"Run: ollama pull {self.s.ollama_chat_model}")
+            raise LLMError(self._ollama_missing_model_message())
         if r.status_code != 200:
             raise LLMError(f"Ollama HTTP {r.status_code}: {r.text[:500]}")
         try:
@@ -128,6 +127,22 @@ class LLMClient:
         except (KeyError, TypeError, ValueError) as e:
             raise LLMError(f"Unexpected Ollama response: {r.text[:500]}") from e
         return strip_think(content)
+
+    def _ollama_missing_model_message(self) -> str:
+        name = self.s.ollama_chat_model
+        msg = f"Ollama model {name} is not pulled."
+        try:
+            pulled = [m["name"] for m in self._http.get(f"{self.s.ollama_url}/api/tags").json()["models"]]
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            pulled = []
+        close = [m for m in pulled if m.startswith(name) or name.startswith(m.removesuffix(":latest"))]
+        if close:
+            msg += f" Did you mean {close[0]}? Set OLLAMA_CHAT_MODEL={close[0]} in /etc/gundil/gundil.env."
+        else:
+            msg += f" Check the name, then run: ollama pull {name}"
+        if pulled:
+            msg += " Pulled models: " + ", ".join(pulled)
+        return msg
 
     @staticmethod
     def _openai_content(r: httpx.Response, name: str) -> str:

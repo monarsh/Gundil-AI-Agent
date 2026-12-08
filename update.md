@@ -2,6 +2,10 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.5.2 — 2026-12-08
+- Ollama "model is not pulled" error now lists the pulled models and suggests the closest name.
+  Example: `qwen3.5:2b-q4_K_` (typo) suggests `qwen3.5:2b-q4_K_M`.
+
 ## v0.5.1 — 2026-12-08
 - Fix installer: "could not connect to ollama server" when the Ollama binary exists but its service
   does not. The installer now creates the Ollama systemd service, starts it and waits up to 60 s.
