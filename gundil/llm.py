@@ -65,7 +65,7 @@ class LLMClient:
         if self.provider == "ollama":
             return self._chat_ollama(messages, max_tokens)
         if self.provider == "openrouter":
-            return self._chat_openrouter(messages, max_tokens)
+            return self._chat_openrouter(messages, reasoning_effort, max_tokens)
         return self._chat_minimax(messages, reasoning_effort, max_tokens)
 
     # ---- MiniMax ----
@@ -90,15 +90,23 @@ class LLMClient:
         return self._openai_content(r, "MiniMax")
 
     # ---- OpenRouter ----
-    def _chat_openrouter(self, messages: list[dict], max_tokens: int) -> str:
+    def _chat_openrouter(self, messages: list[dict], reasoning_effort: str | None, max_tokens: int) -> str:
         if not self.s.openrouter_api_key:
             raise LLMError("OPENROUTER_API_KEY is not set. Get a free key at openrouter.ai, "
                            "then edit /etc/gundil/gundil.env.")
-        body = {"model": self.s.openrouter_model, "messages": messages, "max_tokens": max_tokens}
+        body: dict = {"model": self.s.openrouter_model, "messages": messages, "max_tokens": max_tokens}
+        effort = self.s.openrouter_reasoning_effort if reasoning_effort is None else reasoning_effort
+        if effort:
+            # Limit thinking so it does not use all max_tokens. Do not return the thinking text.
+            body["reasoning"] = {"effort": effort, "exclude": True}
         r = self._post(f"{self.s.openrouter_base_url}/chat/completions", body, self.s.openrouter_api_key)
         if r.status_code == 429:
             raise LLMError("OpenRouter free-model rate limit reached (HTTP 429). Wait and try again.")
-        return self._openai_content(r, "OpenRouter")
+        content = self._openai_content(r, "OpenRouter")
+        if not content:
+            raise LLMError("OpenRouter returned an empty answer (thinking used all tokens). "
+                           "Increase GUNDIL_MAX_TOKENS or set OPENROUTER_REASONING_EFFORT=low.")
+        return content
 
     # ---- Ollama (native API, so thinking can be turned off for speed on a small GPU) ----
     def _chat_ollama(self, messages: list[dict], max_tokens: int) -> str:

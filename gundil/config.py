@@ -10,6 +10,9 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+OPENROUTER_DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"  # NVIDIA Nemotron 3 Ultra, free, agentic
+
+
 @dataclass
 class Settings:
     # minimax (paid) | ollama (free, local GPU) | openrouter (free models, needs free key)
@@ -19,7 +22,11 @@ class Settings:
         default_factory=lambda: _env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
     )
     openrouter_model: str = field(
-        default_factory=lambda: _env("OPENROUTER_MODEL", "openrouter/free") or "openrouter/free"
+        default_factory=lambda: _env("OPENROUTER_MODEL", OPENROUTER_DEFAULT_MODEL) or OPENROUTER_DEFAULT_MODEL
+    )
+    # Reasoning effort for OpenRouter reasoning models: low | medium | high. Empty = model default.
+    openrouter_reasoning_effort: str = field(
+        default_factory=lambda: _env("OPENROUTER_REASONING_EFFORT", "low")
     )
     ollama_chat_model: str = field(
         default_factory=lambda: _env("OLLAMA_CHAT_MODEL", "qwen3:1.7b") or "qwen3:1.7b"

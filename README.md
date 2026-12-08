@@ -17,7 +17,7 @@ It gives you a web chat and an HTTP API. Both use one shared memory.
 | Provider | Cost | Key | Quality | Where it runs |
 |----------|------|-----|---------|---------------|
 | `ollama` (default) | Free | None | Basic (small model) | Local GPU. Default `qwen3:1.7b` |
-| `openrouter` | Free models | Free key from openrouter.ai | Good, with rate limits | Cloud. Default `openrouter/free` |
+| `openrouter` | Free models | Free key from openrouter.ai | Good, agentic, with rate limits | Cloud. Default NVIDIA Nemotron 3 Ultra |
 | `minimax` | Paid | MiniMax key with balance | Best | MiniMax cloud. `MiniMax-M4` |
 
 MiniMax has no free model. The Quadro P620 has 2 GB of VRAM, so only small local models fit.
@@ -47,7 +47,7 @@ cd Gundil-AI-Agent
 sudo ./scripts/install.sh --provider ollama
 ```
 
-Other providers: `--provider openrouter --openrouter-key KEY`, or `--provider minimax --minimax-key KEY`.
+Other providers: `--provider openrouter --openrouter-key KEY` (model `nvidia/nemotron-3-ultra-550b-a55b:free`), or `--provider minimax --minimax-key KEY`.
 Change the local model with `--ollama-model gemma3:1b`.
 
 If the NVIDIA driver is missing, add `contrib non-free non-free-firmware` to your APT sources, then:
@@ -86,7 +86,7 @@ curl -s http://SERVER_IP:8080/api/chat -H "Authorization: Bearer $TOKEN" -H 'Con
 ## Configure
 
 Edit `/etc/gundil/gundil.env`, then run `sudo systemctl restart gundil`.
-Main settings: `GUNDIL_LLM_PROVIDER`, `OLLAMA_CHAT_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`,
+Main settings: `GUNDIL_LLM_PROVIDER`, `OLLAMA_CHAT_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_REASONING_EFFORT`,
 `MINIMAX_API_KEY`, `MINIMAX_MODEL`, `GUNDIL_API_TOKEN`, `GUNDIL_PORT`.
 
 Logs: `journalctl -u gundil -f`

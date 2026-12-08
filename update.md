@@ -2,6 +2,12 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.5.0 — 2026-12-08
+- OpenRouter default model is now NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b:free`). It is free and agentic.
+- OpenRouter: send `reasoning: {effort, exclude: true}`. `OPENROUTER_REASONING_EFFORT` defaults to `low`.
+- OpenRouter: an empty answer (thinking used all tokens) now gives a clear error.
+- Installer: add `--openrouter-model ID`. On upgrade, change `openrouter/free` to Nemotron 3 Ultra.
+
 ## v0.4.0 — 2026-12-08
 - Add free chat providers. Set `GUNDIL_LLM_PROVIDER` to `ollama`, `openrouter` or `minimax`.
 - `ollama`: free local model on the GPU, no key. Default `qwen3:1.7b`, thinking off, `num_ctx` 4096.

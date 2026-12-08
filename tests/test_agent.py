@@ -208,7 +208,8 @@ def test_openrouter_provider(tmp_path):
         assert request.headers["authorization"] == "Bearer or-key"
         assert request.url.path == "/api/v1/chat/completions"
         body = json.loads(request.content)
-        assert body["model"] == "openrouter/free" and "reasoning_split" not in body
+        assert body["model"] == "nvidia/nemotron-3-ultra-550b-a55b:free" and "reasoning_split" not in body
+        assert body["reasoning"] == {"effort": "low", "exclude": True}
         return httpx.Response(200, json={"choices": [{"message": {"content": "free answer"}}]})
 
     s = Settings(llm_provider="openrouter", openrouter_api_key="or-key", db_path=str(tmp_path / "r.db"))
@@ -226,4 +227,14 @@ def test_minimax_402_gives_clear_error(tmp_path):
 
     s = Settings(minimax_api_key="mm-key", db_path=str(tmp_path / "b.db"))
     with pytest.raises(LLMError, match=r"no balance.*--provider ollama"):
+        LLMClient(s, httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])
+
+
+def test_openrouter_empty_answer_is_error(tmp_path):
+    def handler(request):
+        choice = {"message": {"content": ""}, "finish_reason": "length"}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    s = Settings(llm_provider="openrouter", openrouter_api_key="k", db_path=str(tmp_path / "e.db"))
+    with pytest.raises(LLMError, match="empty answer"):
         LLMClient(s, httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])

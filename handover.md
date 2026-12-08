@@ -1,7 +1,7 @@
 # Handover
 
 ## Current state
-- Version: 0.4.0 (see `VERSION`). Branch: `main`.
+- Version: 0.5.0 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
 - The agent works. Unit tests pass with mocked providers.
 - CI runs a real chat with Ollama `qwen3:0.6b` on a GitHub-hosted runner (CPU).
@@ -17,7 +17,9 @@
 ## Providers (`GUNDIL_LLM_PROVIDER`)
 - `ollama`: native `/api/chat`, `think: false`, `OLLAMA_CHAT_MODEL` (default `qwen3:1.7b`), `OLLAMA_NUM_CTX` 4096.
   If the model rejects `think`, the client retries without it.
-- `openrouter`: OpenAI-compatible, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (default `openrouter/free`).
+- `openrouter`: OpenAI-compatible, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (default `nvidia/nemotron-3-ultra-550b-a55b:free`,
+  NVIDIA Nemotron 3 Ultra, user's choice). Sends `reasoning: {effort, exclude}`; `OPENROUTER_REASONING_EFFORT` default `low`.
+  Not tested with a real OpenRouter key yet.
 - `minimax`: paid. `MINIMAX_API_KEY`, `MINIMAX_MODEL` (default `MiniMax-M4`).
 - Code default is `minimax` (old configs have no provider key). Installer default for new installs is `ollama`.
 

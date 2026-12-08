@@ -51,12 +51,14 @@ jobs:
           before=$(sudo md5sum /etc/gundil/gundil.env)
           sudo ./scripts/install.sh
           test "$before" = "$(sudo md5sum /etc/gundil/gundil.env)"
-      - name: Reinstall migrates a retired model and switches provider
+      - name: Reinstall migrates old models and switches provider
         run: |
           sudo sed -i 's|^MINIMAX_MODEL=.*|MINIMAX_MODEL=MiniMax-M2|' /etc/gundil/gundil.env
+          sudo sed -i 's|^OPENROUTER_MODEL=.*|OPENROUTER_MODEL=openrouter/free|' /etc/gundil/gundil.env
           sudo ./scripts/install.sh --provider minimax --minimax-key dummy-key
           sudo grep -qx 'MINIMAX_MODEL=MiniMax-M4' /etc/gundil/gundil.env
           sudo grep -qx 'GUNDIL_LLM_PROVIDER=minimax' /etc/gundil/gundil.env
+          sudo grep -qx 'OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free' /etc/gundil/gundil.env
           curl -fsS http://127.0.0.1:8080/health | grep -q '"model":"MiniMax-M4"'
       - name: Uninstall
         run: |

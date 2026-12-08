@@ -19,6 +19,8 @@ PROVIDER=""
 OLLAMA_MODEL=qwen3:1.7b
 OLLAMA_MODEL_SET=0
 OPENROUTER_KEY=""
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+OPENROUTER_MODEL_SET=0
 MINIMAX_KEY=""
 MODEL=MiniMax-M4
 MODEL_SET=0
@@ -36,6 +38,7 @@ Options:
                           minimax    paid MiniMax API
   --ollama-model NAME   Local model for --provider ollama (default: $OLLAMA_MODEL)
   --openrouter-key KEY  OpenRouter API key
+  --openrouter-model ID OpenRouter model (default: $OPENROUTER_MODEL, NVIDIA Nemotron 3 Ultra)
   --minimax-key KEY     MiniMax API key
   --model NAME          MiniMax model (default: $MODEL)
   --port N              HTTP port (default: $PORT)
@@ -51,6 +54,7 @@ while [[ $# -gt 0 ]]; do
         --provider) PROVIDER="${2:?}"; shift 2 ;;
         --ollama-model) OLLAMA_MODEL="${2:?}"; OLLAMA_MODEL_SET=1; shift 2 ;;
         --openrouter-key) OPENROUTER_KEY="${2:?}"; shift 2 ;;
+        --openrouter-model) OPENROUTER_MODEL="${2:?}"; OPENROUTER_MODEL_SET=1; shift 2 ;;
         --minimax-key) MINIMAX_KEY="${2:?}"; shift 2 ;;
         --model) MODEL="${2:?}"; MODEL_SET=1; shift 2 ;;
         --port) PORT="${2:?}"; PORT_SET=1; shift 2 ;;
@@ -188,7 +192,12 @@ if [[ -f $CONF_FILE ]]; then
         set_conf OLLAMA_CHAT_MODEL "$OLLAMA_MODEL"
     fi
     if [[ -z $(get_conf OLLAMA_NUM_CTX) ]]; then set_conf OLLAMA_NUM_CTX 4096; fi
-    if ! grep -q '^OPENROUTER_MODEL=' "$CONF_FILE"; then set_conf OPENROUTER_MODEL openrouter/free; fi
+    # Replace the old default (openrouter/free) with NVIDIA Nemotron 3 Ultra.
+    OLD_OR_MODEL=$(get_conf OPENROUTER_MODEL)
+    if [[ $OPENROUTER_MODEL_SET -eq 1 || -z $OLD_OR_MODEL || $OLD_OR_MODEL == openrouter/free ]]; then
+        set_conf OPENROUTER_MODEL "$OPENROUTER_MODEL"
+    fi
+    if ! grep -q '^OPENROUTER_REASONING_EFFORT=' "$CONF_FILE"; then set_conf OPENROUTER_REASONING_EFFORT low; fi
     if ! grep -q '^OPENROUTER_API_KEY=' "$CONF_FILE"; then set_conf OPENROUTER_API_KEY ""; fi
     # Replace a model that MiniMax has retired (abab*, MiniMax-Text-01, MiniMax-M1, MiniMax-M2*).
     OLD_MODEL=$(sed -n 's/^MINIMAX_MODEL=//p' "$CONF_FILE" | tail -1)
@@ -216,9 +225,12 @@ GUNDIL_LLM_PROVIDER=$PROVIDER
 # Ollama: local model. Small models fit the 2 GB GPU: qwen3:1.7b, gemma3:1b, qwen3:0.6b
 OLLAMA_CHAT_MODEL=$OLLAMA_MODEL
 OLLAMA_NUM_CTX=4096
-# OpenRouter: free key at openrouter.ai. Free models end in ":free" or use openrouter/free
+# OpenRouter: free key at openrouter.ai. Free models end in ":free".
+# Default: NVIDIA Nemotron 3 Ultra (free, agentic, reasoning model)
 OPENROUTER_API_KEY=$OPENROUTER_KEY
-OPENROUTER_MODEL=openrouter/free
+OPENROUTER_MODEL=$OPENROUTER_MODEL
+# low | medium | high (empty = model default). Low keeps replies fast and inside max tokens.
+OPENROUTER_REASONING_EFFORT=low
 # MiniMax (paid)
 MINIMAX_API_KEY=$MINIMAX_KEY
 MINIMAX_BASE_URL=https://api.minimax.io/v1
