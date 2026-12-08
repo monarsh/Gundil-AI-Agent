@@ -1,0 +1,150 @@
+import hashlib
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from gundil.agent import Agent, parse_fact_list
+from gundil.config import Settings
+from gundil.embed import Embedder
+from gundil.llm import MiniMaxClient, strip_think
+from gundil.memory import MemoryStore
+from gundil.server import create_app
+
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def fake_embedding(text: str, dim: int = 64) -> list[float]:
+    vec = [0.0] * dim
+    for w in text.lower().split():
+        w = "".join(c for c in w if c.isalnum())
+        if w:
+            vec[int(hashlib.md5(w.encode()).hexdigest(), 16) % dim] += 1.0
+    return vec
+
+
+class FakeBackends:
+    """Mock MiniMax and Ollama HTTP APIs."""
+
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.ollama_up = True
+
+    def minimax(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.requests.append(body)
+        assert request.headers["authorization"] == "Bearer mm-key"
+        assert body["reasoning_split"] is True
+        system = body["messages"][0]["content"]
+        if "Extract durable facts" in system:
+            found = "green" in body["messages"][1]["content"]
+            content = '["User favourite colour is green"]' if found else "[]"
+        else:
+            content = "<think>hidden</think>Reply to: " + body["messages"][-1]["content"]
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": content}}]})
+
+    def ollama(self, request: httpx.Request) -> httpx.Response:
+        if not self.ollama_up:
+            raise httpx.ConnectError("down")
+        body = json.loads(request.content)
+        return httpx.Response(200, json={"embeddings": [fake_embedding(body["input"])]})
+
+
+@pytest.fixture
+def env(tmp_path):
+    s = Settings(minimax_api_key="mm-key", api_token=TOKEN, db_path=str(tmp_path / "t.db"),
+                 extract_facts=False)
+    fb = FakeBackends()
+    agent = Agent(s, MemoryStore(s.db_path),
+                  MiniMaxClient(s, httpx.MockTransport(fb.minimax)),
+                  Embedder(s, httpx.MockTransport(fb.ollama)))
+    return s, fb, agent, TestClient(create_app(s, agent))
+
+
+def test_strip_think():
+    assert strip_think("<think>a\nb</think>\nHello") == "Hello"
+    assert strip_think("abc</think>Hi") == "Hi"
+    assert strip_think("plain") == "plain"
+
+
+def test_parse_fact_list():
+    assert parse_fact_list('Sure: ["a", "b"]') == ["a", "b"]
+    assert parse_fact_list("nothing") == []
+
+
+def test_auth_required(env):
+    _, _, _, c = env
+    assert c.post("/api/chat", json={"message": "hi"}).status_code == 401
+    assert c.get("/health").status_code == 200
+    assert c.get("/").status_code == 200
+
+
+def test_web_chat_keeps_session_history(env):
+    _, fb, _, c = env
+    r = c.post("/api/chat", json={"message": "hello there"}, headers={**AUTH, "X-Gundil-Client": "web"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["reply"] == "Reply to: hello there"
+    c.post("/api/chat", json={"message": "second", "session_id": data["session_id"]}, headers=AUTH)
+    roles = [m["role"] for m in fb.requests[-1]["messages"]]
+    assert roles == ["system", "user", "assistant", "user"]
+    sessions = c.get("/api/sessions", headers=AUTH).json()
+    assert sessions[0]["source"] == "web"
+
+
+def test_memory_shared_between_web_and_api(env):
+    _, fb, _, c = env
+    c.post("/api/chat", json={"message": "my server hostname is tarantula"},
+           headers={**AUTH, "X-Gundil-Client": "web"})
+    r = c.post("/v1/chat/completions", headers=AUTH,
+               json={"model": "gundil",
+                     "messages": [{"role": "user", "content": "what is my server hostname"}]})
+    assert r.status_code == 200
+    assert r.json()["choices"][0]["message"]["content"] == "Reply to: what is my server hostname"
+    system = fb.requests[-1]["messages"][0]["content"]
+    assert "tarantula" in system  # recalled from the web session
+
+
+def test_keyword_fallback_when_ollama_down(env):
+    _, fb, _, c = env
+    fb.ollama_up = False
+    c.post("/api/chat", json={"message": "project codename is falcon"}, headers=AUTH)
+    c.post("/api/chat", json={"message": "remind me the codename falcon"}, headers=AUTH)
+    assert "falcon" in fb.requests[-1]["messages"][0]["content"]
+
+
+def test_openai_stream_and_models(env):
+    _, _, _, c = env
+    assert c.get("/v1/models", headers=AUTH).json()["data"][0]["id"] == "gundil"
+    r = c.post("/v1/chat/completions", headers={**AUTH, "X-Session-Id": "s1"},
+               json={"stream": True, "messages": [{"role": "user", "content": "yo"}]})
+    assert r.status_code == 200
+    assert "Reply to: yo" in r.text and r.text.strip().endswith("data: [DONE]")
+    assert r.headers["x-session-id"] == "s1"
+
+
+def test_manual_memory_crud(env):
+    _, _, _, c = env
+    r = c.post("/api/memories", headers=AUTH, json={"content": "I like tea"}).json()
+    assert r["id"] and not r["duplicate"]
+    assert c.post("/api/memories", headers=AUTH, json={"content": "I like tea"}).json()["duplicate"]
+    facts = c.get("/api/memories?kind=fact", headers=AUTH).json()
+    assert facts[0]["content"] == "I like tea"
+    assert c.delete(f"/api/memories/{r['id']}", headers=AUTH).status_code == 200
+
+
+def test_fact_extraction(env):
+    _, _, agent, _ = env
+    agent._extract_facts("my favourite colour is green", "Nice", "sid", "web")
+    facts = agent.store.list_memories("fact")
+    assert facts[0]["content"] == "User favourite colour is green"
+
+
+def test_llm_error_returns_502(tmp_path):
+    s = Settings(minimax_api_key="", api_token=TOKEN, db_path=str(tmp_path / "x.db"))
+    c = TestClient(create_app(s))
+    r = c.post("/api/chat", json={"message": "hi"}, headers=AUTH)
+    assert r.status_code == 502
+    assert "MINIMAX_API_KEY" in r.json()["detail"]

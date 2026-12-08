@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt shellcheck-py
+      - run: ruff check .
+      - run: shellcheck scripts/*.sh
+      - run: pytest -q
+
+  install-e2e:
+    # GitHub-hosted runner: Ubuntu is Debian-based and has systemd. No GPU, so Ollama runs on the CPU.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: sudo ./scripts/install.sh --minimax-key dummy-key --port 8080
+      - name: Check health and auth
+        run: |
+          curl -fsS http://127.0.0.1:8080/health | tee health.json
+          python3 -c "import json; h=json.load(open('health.json')); assert h['minimax_key_set']"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/chat \
+            -H 'Content-Type: application/json' -d '{"message":"hi"}')
+          test "$code" = "401"
+          TOKEN=$(sudo grep '^GUNDIL_API_TOKEN=' /etc/gundil/gundil.env | cut -d= -f2-)
+          curl -fsS http://127.0.0.1:8080/api/sessions -H "Authorization: Bearer $TOKEN"
+      - name: Check embeddings (Ollama)
+        run: |
+          sleep 5
+          curl -fsS http://127.0.0.1:11434/api/embed -d '{"model":"nomic-embed-text","input":"test"}' | head -c 200
+      - name: Reinstall (upgrade keeps config)
+        run: |
+          before=$(sudo md5sum /etc/gundil/gundil.env)
+          sudo ./scripts/install.sh --no-ollama
+          test "$before" = "$(sudo md5sum /etc/gundil/gundil.env)"
+      - name: Uninstall
+        run: |
+          sudo /opt/gundil/uninstall.sh -y --purge --remove-ollama
+          test ! -e /opt/gundil
+          test ! -e /etc/gundil
+          test ! -e /var/lib/gundil
+          ! systemctl is-active --quiet gundil
+          ! command -v ollama
+      - name: Logs on failure
+        if: failure()
+        run: sudo journalctl -u gundil -u ollama -n 100 --no-pager

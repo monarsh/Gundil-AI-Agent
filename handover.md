@@ -1,10 +1,36 @@
 # Handover
 
 ## Current state
-- Version: 0.1.1 (see `VERSION`).
+- Version: 0.2.0 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
-- Repository has only baseline files. No application code yet.
-- Project goal (from repo name): AI agent for NVIDIA Quadro P620. Scope not defined yet.
+- The agent works. Unit tests pass with a mocked MiniMax and Ollama.
+- Not tested yet: a real MiniMax API key, and the real Quadro P620 host.
+
+## Target system
+- Headless Debian 12/13, NVIDIA Quadro P620 (2 GB VRAM, Pascal, compute 6.1).
+- MiniMax models are too big for 2 GB. The model runs on the MiniMax cloud API.
+- The GPU runs Ollama `nomic-embed-text` for memory embeddings.
+
+## Code map
+- `gundil/config.py`: settings from environment variables (`/etc/gundil/gundil.env`).
+- `gundil/llm.py`: MiniMax client. OpenAI-compatible `POST {base}/chat/completions`.
+  Sends `reasoning_split: true`. Strips `<think>` blocks as a fallback.
+- `gundil/embed.py`: Ollama `/api/embed` client. Sets `available=False` when down.
+- `gundil/memory.py`: SQLite store. Tables: `sessions`, `messages`, `memories` (+ FTS5).
+  Vector search with numpy cosine. Keyword fallback with FTS5.
+- `gundil/agent.py`: builds the prompt (system + recalled memories + history), calls the model,
+  saves the exchange, extracts facts in a background thread.
+- `gundil/server.py`: FastAPI app. Web UI, `/api/*`, `/v1/*`, `/health`. Bearer token auth.
+- `gundil/static/index.html`: web chat (no build step).
+- `scripts/install.sh`, `scripts/uninstall.sh`: Debian install to `/opt/gundil`, systemd unit `gundil`.
+- `.github/workflows/ci.yml`: GitHub-hosted runner. Lint, shellcheck, pytest, install/uninstall e2e.
+
+## MiniMax API facts (from platform.minimax.io docs, 2026-12-08)
+- Base URL: `https://api.minimax.io/v1`. Auth: `Authorization: Bearer <key>`.
+- Models: `MiniMax-M4` (default), `MiniMax-M3.1-Flash`, `MiniMax-M3` (legacy).
+- `reasoning_effort`: low|medium|high|max. Temperature and top_p are fixed by the API.
+- Thinking returns in `reasoning_content`. `content` holds only the answer.
+- China base URL: not checked.
 
 ## Working rules (from user — apply every session)
 1. Reply in English. Use Simplified Technical English:
@@ -22,4 +48,5 @@
 6. Use GitHub-hosted runners (GitHub Actions) if CI is needed.
 
 ## Next steps
-- Get the first task from the user.
+- User: install on the P620 host and test with a real MiniMax key.
+- Possible: token streaming to the web UI, tool use (web search, shell), memory size limits.

@@ -2,6 +2,16 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.2.0 — 2026-12-08
+- Add the Gundil AI agent (Python, FastAPI). The MiniMax API (`MiniMax-M4`) writes the answers.
+- Add shared memory in SQLite for all web and API sessions: exchanges and extracted facts.
+- Add GPU embeddings with Ollama `nomic-embed-text`. Fall back to keyword search if Ollama is down.
+- Add web chat UI at `/`. It has sessions, a memory panel and token login.
+- Add REST API (`/api/*`) and OpenAI-compatible API (`/v1/chat/completions`, `/v1/models`).
+- Add `scripts/install.sh` for Debian: systemd service, Ollama, optional NVIDIA driver.
+- Add `scripts/uninstall.sh` with `--purge` and `--remove-ollama`.
+- Add CI on GitHub-hosted runners: lint, shellcheck, unit tests, install/uninstall end-to-end test.
+
 ## v0.1.1 — 2026-12-08
 - Fix `handover.md`: remote rejects tag push. Commit message holds the version.
 

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gundil AI Agent</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e6e8ee; --muted:#8b93a7; --accent:#4f8cff; --user:#1f2a40; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); display:flex; height:100vh; }
+  aside { width:270px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  aside header { padding:14px; border-bottom:1px solid var(--line); }
+  aside h1 { font-size:16px; margin:0 0 8px; }
+  .status { font-size:12px; color:var(--muted); }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px 12px; cursor:pointer; font:inherit; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); }
+  #sessions { flex:1; overflow:auto; padding:8px; }
+  .sess { padding:8px 10px; border-radius:6px; cursor:pointer; display:flex; gap:6px; align-items:center; }
+  .sess:hover, .sess.active { background:var(--user); }
+  .sess span.t { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .tag { font-size:10px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  .del { color:var(--muted); background:none; padding:0 4px; }
+  aside footer { padding:10px; border-top:1px solid var(--line); display:flex; gap:6px; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #log { flex:1; overflow:auto; padding:20px; }
+  .msg { max-width:820px; margin:0 auto 14px; padding:10px 14px; border-radius:8px; white-space:pre-wrap; word-wrap:break-word; }
+  .msg.user { background:var(--user); }
+  .msg.assistant { background:var(--panel); border:1px solid var(--line); }
+  .msg.error { border:1px solid #a33; color:#f99; }
+  pre { background:#0b0d11; padding:10px; border-radius:6px; overflow:auto; white-space:pre; }
+  code { font-family:ui-monospace, monospace; font-size:13px; }
+  form { display:flex; gap:8px; padding:14px; border-top:1px solid var(--line); max-width:860px; width:100%; margin:0 auto; }
+  textarea { flex:1; resize:none; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:10px; font:inherit; height:60px; }
+  #mem { position:fixed; inset:5% 10%; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; display:none; flex-direction:column; }
+  #mem.open { display:flex; }
+  #memlist { flex:1; overflow:auto; margin:10px 0; }
+  .memi { display:flex; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .memi span.c { flex:1; white-space:pre-wrap; }
+  input { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Gundil AI Agent</h1>
+    <div class="status" id="status">Connecting…</div>
+    <button style="margin-top:10px;width:100%" onclick="newChat()">+ New chat</button>
+  </header>
+  <div id="sessions"></div>
+  <footer>
+    <button class="ghost" onclick="openMem()">Memory</button>
+    <button class="ghost" onclick="setToken(true)">Token</button>
+  </footer>
+</aside>
+<main>
+  <div id="log"></div>
+  <form id="f">
+    <textarea id="inp" placeholder="Message… (Enter to send, Shift+Enter for new line)"></textarea>
+    <button id="send">Send</button>
+  </form>
+</main>
+<div id="mem">
+  <div style="display:flex;gap:8px;align-items:center">
+    <strong style="flex:1">Shared memory (all web and API sessions)</strong>
+    <button class="ghost" onclick="closeMem()">Close</button>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <input id="memadd" style="flex:1" placeholder="Add a fact to remember…">
+    <button onclick="addMem()">Add</button>
+  </div>
+  <div id="memlist"></div>
+</div>
+<script>
+let token = localStorage.getItem("gundil_token") || "";
+let sid = localStorage.getItem("gundil_session") || null;
+const $ = (id) => document.getElementById(id);
+
+function setToken(force) {
+  if (!token || force) {
+    const t = prompt("API token (GUNDIL_API_TOKEN from /etc/gundil/gundil.env):", token);
+    if (t !== null) { token = t.trim(); localStorage.setItem("gundil_token", token); }
+  }
+  loadSessions();
+}
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({ "Content-Type": "application/json", "X-Gundil-Client": "web",
+    "Authorization": "Bearer " + token }, opts.headers || {});
+  const r = await fetch(path, opts);
+  if (r.status === 401) { setToken(true); throw new Error("Invalid token"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || ("HTTP " + r.status));
+  return data;
+}
+
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function render(text) {
+  return esc(text).replace(/```(\w*)\n?([\s\S]*?)```/g, (_, l, c) => "<pre><code>" + c + "</code></pre>")
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+}
+function addMsg(role, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + role;
+  d.innerHTML = render(text);
+  $("log").appendChild(d);
+  $("log").scrollTop = $("log").scrollHeight;
+  return d;
+}
+
+async function loadSessions() {
+  try {
+    const list = await api("/api/sessions");
+    $("sessions").innerHTML = "";
+    for (const s of list) {
+      const d = document.createElement("div");
+      d.className = "sess" + (s.id === sid ? " active" : "");
+      d.innerHTML = `<span class="t">${esc(s.title || s.id)}</span><span class="tag">${s.source}</span>`;
+      const x = document.createElement("button");
+      x.className = "del"; x.textContent = "×"; x.title = "Delete chat";
+      x.onclick = async (e) => { e.stopPropagation(); if (confirm("Delete this chat?")) {
+        await api("/api/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
+        if (s.id === sid) newChat(); else loadSessions(); } };
+      d.appendChild(x);
+      d.onclick = () => openSession(s.id);
+      $("sessions").appendChild(d);
+    }
+  } catch (e) { console.error(e); }
+}
+
+async function openSession(id) {
+  sid = id; localStorage.setItem("gundil_session", id);
+  $("log").innerHTML = "";
+  for (const m of await api("/api/sessions/" + encodeURIComponent(id) + "/messages")) addMsg(m.role, m.content);
+  loadSessions();
+}
+
+function newChat() {
+  sid = null; localStorage.removeItem("gundil_session");
+  $("log").innerHTML = ""; loadSessions(); $("inp").focus();
+}
+
+async function send(e) {
+  e && e.preventDefault();
+  const text = $("inp").value.trim();
+  if (!text) return;
+  $("inp").value = ""; $("send").disabled = true;
+  addMsg("user", text);
+  const wait = addMsg("assistant", "…thinking");
+  try {
+    const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ message: text, session_id: sid }) });
+    wait.innerHTML = render(r.reply);
+    if (r.session_id !== sid) { sid = r.session_id; localStorage.setItem("gundil_session", sid); }
+    loadSessions();
+  } catch (err) { wait.className = "msg error"; wait.textContent = "Error: " + err.message; }
+  $("send").disabled = false; $("inp").focus();
+}
+
+async function openMem() {
+  $("mem").classList.add("open");
+  const list = await api("/api/memories?kind=fact");
+  $("memlist").innerHTML = list.length ? "" : "<p class='status'>No facts yet. Facts are learned from chats.</p>";
+  for (const m of list) {
+    const d = document.createElement("div"); d.className = "memi";
+    d.innerHTML = `<span class="c">${esc(m.content)}</span><span class="tag">${esc(m.source || "")}</span>`;
+    const x = document.createElement("button"); x.className = "del"; x.textContent = "×";
+    x.onclick = async () => { await api("/api/memories/" + m.id, { method: "DELETE" }); openMem(); };
+    d.appendChild(x); $("memlist").appendChild(d);
+  }
+}
+function closeMem() { $("mem").classList.remove("open"); }
+async function addMem() {
+  const c = $("memadd").value.trim(); if (!c) return;
+  await api("/api/memories", { method: "POST", body: JSON.stringify({ content: c }) });
+  $("memadd").value = ""; openMem();
+}
+
+$("f").onsubmit = send;
+$("inp").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) send(e); });
+
+fetch("/health").then((r) => r.json()).then((h) => {
+  const gpu = h.gpu.available ? `${h.gpu.name} ${h.gpu.memory_used_mib}/${h.gpu.memory_total_mib} MiB` : "no GPU";
+  $("status").textContent = `v${h.version} · ${h.model} · ${gpu} · memory: ${h.embeddings.available ? "vector" : "keyword"}`
+    + (h.minimax_key_set ? "" : " · MINIMAX_API_KEY missing!");
+});
+setToken(false);
+if (sid) openSession(sid).catch(() => newChat());
+</script>
+</body>
+</html>
