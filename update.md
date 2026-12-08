@@ -2,6 +2,13 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.5.3 — 2026-12-08
+- Fix "llama-server binary not found" (Ollama HTTP 500). The installer now tests that Ollama can run
+  a model. If the Ollama install is incomplete (binary without `/usr/local/lib/ollama`), it reinstalls
+  Ollama with the official installer.
+- Installer loads the chat model once to test it, then shows `ollama ps` (GPU/CPU split).
+- CI: test the repair of a copied Ollama binary with no service and no lib folder.
+
 ## v0.5.2 — 2026-12-08
 - Ollama "model is not pulled" error now lists the pulled models and suggests the closest name.
   Example: `qwen3.5:2b-q4_K_` (typo) suggests `qwen3.5:2b-q4_K_M`.

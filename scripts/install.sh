@@ -145,6 +145,10 @@ fi
 
 # ---- Ollama (local models on the GPU: memory embeddings and the free chat model) ----
 ollama_up() { curl -fsS --max-time 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; }
+ollama_embed_test() {
+    curl -sS --max-time 300 http://127.0.0.1:11434/api/embed \
+        -d "{\"model\":\"$EMBED_MODEL\",\"input\":\"test\"}" 2>&1 || true
+}
 
 if [[ $WITH_OLLAMA -eq 1 ]]; then
     if ! command -v ollama >/dev/null; then
@@ -192,10 +196,41 @@ EOF
     if ollama_up; then
         log "Ollama service is running"
         log "Pulling embedding model $EMBED_MODEL"
-        ollama pull "$EMBED_MODEL" || warn "Could not pull $EMBED_MODEL. Memory falls back to keyword search."
+        if ollama pull "$EMBED_MODEL"; then
+            # Check that Ollama can run a model. A copied binary without its lib/ollama folder cannot.
+            RUN_OUT=$(ollama_embed_test)
+            if [[ $RUN_OUT != *'"embeddings"'* ]] && echo "$RUN_OUT" | grep -qiE 'llama-server|binary not found'; then
+                warn "Ollama cannot run models. The install is incomplete: ${RUN_OUT:0:300}"
+                log "Reinstalling Ollama with the official installer"
+                curl -fsSL https://ollama.com/install.sh | sh
+                systemctl daemon-reload
+                systemctl restart ollama || true
+                for _ in $(seq 1 60); do
+                    ollama_up && break
+                    sleep 1
+                done
+                RUN_OUT=$(ollama_embed_test)
+            fi
+            if [[ $RUN_OUT != *'"embeddings"'* ]]; then
+                warn "Ollama cannot run $EMBED_MODEL: ${RUN_OUT:0:500}"
+                if [[ $PROVIDER == ollama ]]; then
+                    die "Ollama cannot run models. Check: journalctl -u ollama -n 50"
+                fi
+            fi
+        else
+            warn "Could not pull $EMBED_MODEL. Memory falls back to keyword search."
+        fi
         if [[ $PROVIDER == ollama ]]; then
             log "Pulling chat model $OLLAMA_MODEL (free, runs on the GPU)"
             ollama pull "$OLLAMA_MODEL" || die "Could not pull $OLLAMA_MODEL."
+            log "Loading $OLLAMA_MODEL to test it"
+            LOAD_OUT=$(curl -sS --max-time 600 http://127.0.0.1:11434/api/generate \
+                -d "{\"model\":\"$OLLAMA_MODEL\",\"keep_alive\":\"5m\"}" 2>&1 || true)
+            if [[ $LOAD_OUT != *'"done":true'* ]]; then
+                die "Ollama cannot load $OLLAMA_MODEL: ${LOAD_OUT:0:500}"
+            fi
+            log "Model memory use (PROCESSOR shows the GPU/CPU split):"
+            ollama ps || true
         fi
     else
         warn "The Ollama service does not answer on 127.0.0.1:11434. Diagnostics:"
