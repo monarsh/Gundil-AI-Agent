@@ -2,6 +2,15 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.4.0 — 2026-12-08
+- Add free chat providers. Set `GUNDIL_LLM_PROVIDER` to `ollama`, `openrouter` or `minimax`.
+- `ollama`: free local model on the GPU, no key. Default `qwen3:1.7b`, thinking off, `num_ctx` 4096.
+- `openrouter`: free cloud models with a free key. Default model `openrouter/free`.
+- MiniMax HTTP 402 (no balance) now gives a clear message with the free-provider command.
+- Installer: add `--provider`, `--ollama-model`, `--openrouter-key`. New installs default to `ollama`.
+- `/health` and the web UI show the provider and model.
+- CI: the install test now runs a real chat on a free local model (`qwen3:0.6b`) and checks shared memory.
+
 ## v0.3.0 — 2026-12-08
 - Fix HTTP 404 "model MiniMax-M2 is no longer available". Retired models (`abab*`, `MiniMax-Text-01`,
   `MiniMax-M1`, `MiniMax-M2*`) in the config now switch to `MiniMax-M4` at startup.

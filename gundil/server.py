@@ -21,7 +21,7 @@ from . import __version__
 from .agent import Agent
 from .config import Settings
 from .embed import Embedder
-from .llm import LLMError, MiniMaxClient
+from .llm import LLMClient, LLMError
 from .memory import MemoryStore
 
 log = logging.getLogger("gundil")
@@ -66,7 +66,7 @@ def create_app(settings: Settings | None = None, agent: Agent | None = None) -> 
     settings = settings or Settings()
     if agent is None:
         store = MemoryStore(settings.db_path)
-        agent = Agent(settings, store, MiniMaxClient(settings), Embedder(settings))
+        agent = Agent(settings, store, LLMClient(settings), Embedder(settings))
     store = agent.store
     if not settings.api_token:
         log.warning("GUNDIL_API_TOKEN is empty: the API has no authentication.")
@@ -96,8 +96,10 @@ def create_app(settings: Settings | None = None, agent: Agent | None = None) -> 
         return {
             "status": "ok",
             "version": __version__,
-            "model": settings.minimax_model,
-            "minimax_key_set": bool(settings.minimax_api_key),
+            "provider": agent.llm.provider,
+            "model": agent.llm.model,
+            "key_set": agent.llm.provider == "ollama" or bool(
+                settings.minimax_api_key if agent.llm.provider == "minimax" else settings.openrouter_api_key),
             "embeddings": {"model": settings.embed_model, "available": agent.embedder.available},
             "gpu": gpu_status(),
         }

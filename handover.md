@@ -1,23 +1,35 @@
 # Handover
 
 ## Current state
-- Version: 0.3.0 (see `VERSION`). Branch: `main`.
+- Version: 0.4.0 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
-- The agent works. Unit tests pass with a mocked MiniMax and Ollama.
+- The agent works. Unit tests pass with mocked providers.
+- CI runs a real chat with Ollama `qwen3:0.6b` on a GitHub-hosted runner (CPU).
+- User's MiniMax account returned HTTP 402 (no balance). User wants a free model.
+  v0.4.0 adds providers `ollama` (free, local GPU, default) and `openrouter` (free models).
+  MiniMax has no free model, on its API or on OpenRouter (checked 2026-12-08).
 - Not tested yet: a real MiniMax API key, and the real Quadro P620 host.
 - User saw HTTP 404 "MiniMax-M2 is no longer available" on the host. This repo never set M2,
   so the host config or an older copy named it. v0.3.0 migrates retired models to `MiniMax-M4`.
   The error text "MiniMax request failed: HTTP 404" does not match this code ("MiniMax HTTP 404").
   If it comes back, check `/health` version and `/etc/gundil/gundil.env` on the host.
 
+## Providers (`GUNDIL_LLM_PROVIDER`)
+- `ollama`: native `/api/chat`, `think: false`, `OLLAMA_CHAT_MODEL` (default `qwen3:1.7b`), `OLLAMA_NUM_CTX` 4096.
+  If the model rejects `think`, the client retries without it.
+- `openrouter`: OpenAI-compatible, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (default `openrouter/free`).
+- `minimax`: paid. `MINIMAX_API_KEY`, `MINIMAX_MODEL` (default `MiniMax-M4`).
+- Code default is `minimax` (old configs have no provider key). Installer default for new installs is `ollama`.
+
 ## Target system
 - Headless Debian 12/13, NVIDIA Quadro P620 (2 GB VRAM, Pascal, compute 6.1).
-- MiniMax models are too big for 2 GB. The model runs on the MiniMax cloud API.
-- The GPU runs Ollama `nomic-embed-text` for memory embeddings.
+- MiniMax models are too big for 2 GB. Only small local models fit (qwen3:1.7b ~1.4 GB).
+- The GPU runs Ollama `nomic-embed-text` for memory embeddings, and the local chat model.
+- qwen3:1.7b + nomic + 4096 context may not fit fully in 2 GB. Ollama then puts some layers on the CPU.
 
 ## Code map
 - `gundil/config.py`: settings from environment variables (`/etc/gundil/gundil.env`).
-- `gundil/llm.py`: MiniMax client. `RETIRED_MODEL_RE` + 404 fallback to `DEFAULT_MODEL`.
+- `gundil/llm.py`: `LLMClient` for ollama, openrouter and minimax. `RETIRED_MODEL_RE` + 404 fallback to `DEFAULT_MODEL`.
   OpenAI-compatible `POST {base}/chat/completions`.
   Sends `reasoning_split: true`. Strips `<think>` blocks as a fallback.
 - `gundil/embed.py`: Ollama `/api/embed` client. Sets `available=False` when down.
@@ -53,5 +65,5 @@
 6. Use GitHub-hosted runners (GitHub Actions) if CI is needed.
 
 ## Next steps
-- User: install on the P620 host and test with a real MiniMax key.
+- User: run `sudo ./scripts/install.sh --provider ollama` on the P620 host and test.
 - Possible: token streaming to the web UI, tool use (web search, shell), memory size limits.

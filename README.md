@@ -7,13 +7,21 @@ It gives you a web chat and an HTTP API. Both use one shared memory.
 
 | Part | Where it runs | What it does |
 |------|---------------|--------------|
-| MiniMax model (`MiniMax-M4`) | MiniMax cloud API | Writes the answers |
+| Chat model (choose one) | See "Providers" | Writes the answers |
 | `nomic-embed-text` in Ollama | Local NVIDIA GPU (~0.5 GB VRAM) | Makes embeddings for memory search |
 | Gundil server (FastAPI) | Local, systemd service `gundil` | Web chat, REST API, OpenAI-compatible API |
 | SQLite (`/var/lib/gundil/gundil.db`) | Local disk | Sessions, messages, shared memory |
 
-The Quadro P620 has 2 GB of VRAM, and MiniMax models need hundreds of GB.
-So the model runs on the MiniMax API, and the GPU runs the memory embeddings.
+### Providers
+
+| Provider | Cost | Key | Quality | Where it runs |
+|----------|------|-----|---------|---------------|
+| `ollama` (default) | Free | None | Basic (small model) | Local GPU. Default `qwen3:1.7b` |
+| `openrouter` | Free models | Free key from openrouter.ai | Good, with rate limits | Cloud. Default `openrouter/free` |
+| `minimax` | Paid | MiniMax key with balance | Best | MiniMax cloud. `MiniMax-M4` |
+
+MiniMax has no free model. The Quadro P620 has 2 GB of VRAM, so only small local models fit.
+Other local models: `gemma3:1b` (faster), `qwen3:0.6b` (fastest).
 
 ### Shared memory
 
@@ -25,7 +33,7 @@ So the model runs on the MiniMax API, and the GPU runs the memory embeddings.
 
 ## Install
 
-Requirements: Debian 12 or 13, root access, a MiniMax API key.
+Requirements: Debian 12 or 13, root access.
 
 ```bash
 git clone https://github.com/monarsh/Gundil-AI-Agent.git
@@ -36,8 +44,11 @@ cd Gundil-AI-Agent
 ```
 
 ```bash
-sudo ./scripts/install.sh --minimax-key YOUR_MINIMAX_KEY
+sudo ./scripts/install.sh --provider ollama
 ```
+
+Other providers: `--provider openrouter --openrouter-key KEY`, or `--provider minimax --minimax-key KEY`.
+Change the local model with `--ollama-model gemma3:1b`.
 
 If the NVIDIA driver is missing, add `contrib non-free non-free-firmware` to your APT sources, then:
 
@@ -45,7 +56,7 @@ If the NVIDIA driver is missing, add `contrib non-free non-free-firmware` to you
 sudo ./scripts/install.sh --with-nvidia-driver
 ```
 
-Reboot, then run the installer again. Other options: `--model NAME`, `--port N`, `--bind ADDR`, `--no-ollama`.
+Reboot, then run the installer again. Other options: `--model NAME` (MiniMax), `--port N`, `--bind ADDR`, `--no-ollama`.
 Run the installer again to upgrade. It keeps the config and the data.
 
 ## Use
@@ -75,7 +86,8 @@ curl -s http://SERVER_IP:8080/api/chat -H "Authorization: Bearer $TOKEN" -H 'Con
 ## Configure
 
 Edit `/etc/gundil/gundil.env`, then run `sudo systemctl restart gundil`.
-Main settings: `MINIMAX_API_KEY`, `MINIMAX_MODEL`, `MINIMAX_REASONING_EFFORT`, `GUNDIL_API_TOKEN`, `GUNDIL_PORT`.
+Main settings: `GUNDIL_LLM_PROVIDER`, `OLLAMA_CHAT_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`,
+`MINIMAX_API_KEY`, `MINIMAX_MODEL`, `GUNDIL_API_TOKEN`, `GUNDIL_PORT`.
 
 Logs: `journalctl -u gundil -f`
 

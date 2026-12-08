@@ -15,6 +15,10 @@ PORT=8080
 BIND=0.0.0.0
 PORT_SET=0
 BIND_SET=0
+PROVIDER=""
+OLLAMA_MODEL=qwen3:1.7b
+OLLAMA_MODEL_SET=0
+OPENROUTER_KEY=""
 MINIMAX_KEY=""
 MODEL=MiniMax-M4
 MODEL_SET=0
@@ -26,7 +30,13 @@ usage() {
 Usage: sudo ./scripts/install.sh [options]
 
 Options:
-  --minimax-key KEY     MiniMax API key (else you are asked, or edit $CONF_FILE later)
+  --provider NAME       Chat model provider (new install default: ollama):
+                          ollama     free, runs on the local GPU, no key
+                          openrouter free cloud models, needs a free key from openrouter.ai
+                          minimax    paid MiniMax API
+  --ollama-model NAME   Local model for --provider ollama (default: $OLLAMA_MODEL)
+  --openrouter-key KEY  OpenRouter API key
+  --minimax-key KEY     MiniMax API key
   --model NAME          MiniMax model (default: $MODEL)
   --port N              HTTP port (default: $PORT)
   --bind ADDR           Bind address (default: $BIND, all interfaces)
@@ -38,6 +48,9 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --provider) PROVIDER="${2:?}"; shift 2 ;;
+        --ollama-model) OLLAMA_MODEL="${2:?}"; OLLAMA_MODEL_SET=1; shift 2 ;;
+        --openrouter-key) OPENROUTER_KEY="${2:?}"; shift 2 ;;
         --minimax-key) MINIMAX_KEY="${2:?}"; shift 2 ;;
         --model) MODEL="${2:?}"; MODEL_SET=1; shift 2 ;;
         --port) PORT="${2:?}"; PORT_SET=1; shift 2 ;;
@@ -57,6 +70,38 @@ die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 [[ -f /etc/debian_version ]] || die "This installer supports Debian only."
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ -f $SRC_DIR/gundil/server.py ]] || die "Run this script from the Gundil repository."
+
+# Set KEY=VALUE in the config file (replace or append).
+set_conf() {
+    if grep -q "^$1=" "$CONF_FILE"; then
+        sed -i "s|^$1=.*|$1=$2|" "$CONF_FILE"
+    else
+        echo "$1=$2" >>"$CONF_FILE"
+    fi
+}
+get_conf() { sed -n "s/^$1=//p" "$CONF_FILE" 2>/dev/null | tail -1; }
+
+# Provider: flag, else existing config, else ollama (free) for a new install.
+PROVIDER_SET=1
+if [[ -z $PROVIDER ]]; then
+    PROVIDER_SET=0
+    if [[ -f $CONF_FILE ]]; then
+        PROVIDER=$(get_conf GUNDIL_LLM_PROVIDER)
+        PROVIDER=${PROVIDER:-minimax}
+        if [[ $OLLAMA_MODEL_SET -eq 0 && -n $(get_conf OLLAMA_CHAT_MODEL) ]]; then
+            OLLAMA_MODEL=$(get_conf OLLAMA_CHAT_MODEL)
+        fi
+    else
+        PROVIDER=ollama
+    fi
+fi
+case "$PROVIDER" in
+    ollama|openrouter|minimax) ;;
+    *) die "Unknown provider: $PROVIDER (use ollama, openrouter or minimax)" ;;
+esac
+if [[ $PROVIDER == ollama && $WITH_OLLAMA -eq 0 ]]; then
+    die "--provider ollama needs Ollama. Remove --no-ollama."
+fi
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -107,6 +152,10 @@ if [[ $WITH_OLLAMA -eq 1 ]]; then
     done
     log "Pulling embedding model $EMBED_MODEL"
     ollama pull "$EMBED_MODEL" || warn "Could not pull $EMBED_MODEL. Memory falls back to keyword search."
+    if [[ $PROVIDER == ollama ]]; then
+        log "Pulling chat model $OLLAMA_MODEL (free, runs on the GPU)"
+        ollama pull "$OLLAMA_MODEL" || die "Could not pull $OLLAMA_MODEL."
+    fi
 fi
 
 # ---- App ----
@@ -130,39 +179,53 @@ log "Creating Python environment"
 
 if [[ -f $CONF_FILE ]]; then
     log "Keeping existing config $CONF_FILE"
-    if [[ -n $MINIMAX_KEY ]]; then
-        sed -i "s|^MINIMAX_API_KEY=.*|MINIMAX_API_KEY=$MINIMAX_KEY|" "$CONF_FILE"
+    if [[ -n $MINIMAX_KEY ]]; then set_conf MINIMAX_API_KEY "$MINIMAX_KEY"; fi
+    if [[ -n $OPENROUTER_KEY ]]; then set_conf OPENROUTER_API_KEY "$OPENROUTER_KEY"; fi
+    if [[ $PROVIDER_SET -eq 1 || -z $(get_conf GUNDIL_LLM_PROVIDER) ]]; then
+        set_conf GUNDIL_LLM_PROVIDER "$PROVIDER"
     fi
+    if [[ $OLLAMA_MODEL_SET -eq 1 || -z $(get_conf OLLAMA_CHAT_MODEL) ]]; then
+        set_conf OLLAMA_CHAT_MODEL "$OLLAMA_MODEL"
+    fi
+    if [[ -z $(get_conf OLLAMA_NUM_CTX) ]]; then set_conf OLLAMA_NUM_CTX 4096; fi
+    if ! grep -q '^OPENROUTER_MODEL=' "$CONF_FILE"; then set_conf OPENROUTER_MODEL openrouter/free; fi
+    if ! grep -q '^OPENROUTER_API_KEY=' "$CONF_FILE"; then set_conf OPENROUTER_API_KEY ""; fi
     # Replace a model that MiniMax has retired (abab*, MiniMax-Text-01, MiniMax-M1, MiniMax-M2*).
     OLD_MODEL=$(sed -n 's/^MINIMAX_MODEL=//p' "$CONF_FILE" | tail -1)
     if [[ $MODEL_SET -eq 0 ]] && echo "$OLD_MODEL" | grep -qiE '^(abab.*|MiniMax-(Text-01|M1|M2)([.-].*)?)$'; then
         warn "Model $OLD_MODEL is retired by MiniMax. Changing it to $MODEL."
         MODEL_SET=1
     fi
-    if [[ $MODEL_SET -eq 1 ]]; then
-        if grep -q '^MINIMAX_MODEL=' "$CONF_FILE"; then
-            sed -i "s|^MINIMAX_MODEL=.*|MINIMAX_MODEL=$MODEL|" "$CONF_FILE"
-        else
-            echo "MINIMAX_MODEL=$MODEL" >>"$CONF_FILE"
-        fi
-    fi
-    if [[ $PORT_SET -eq 1 ]]; then sed -i "s|^GUNDIL_PORT=.*|GUNDIL_PORT=$PORT|" "$CONF_FILE"; fi
-    if [[ $BIND_SET -eq 1 ]]; then sed -i "s|^GUNDIL_HOST=.*|GUNDIL_HOST=$BIND|" "$CONF_FILE"; fi
+    if [[ $MODEL_SET -eq 1 ]]; then set_conf MINIMAX_MODEL "$MODEL"; fi
+    if [[ $PORT_SET -eq 1 ]]; then set_conf GUNDIL_PORT "$PORT"; fi
+    if [[ $BIND_SET -eq 1 ]]; then set_conf GUNDIL_HOST "$BIND"; fi
 else
-    if [[ -z $MINIMAX_KEY && -t 0 ]]; then
+    if [[ $PROVIDER == minimax && -z $MINIMAX_KEY && -t 0 ]]; then
         read -r -s -p "MiniMax API key (Enter to skip): " MINIMAX_KEY; echo
+    fi
+    if [[ $PROVIDER == openrouter && -z $OPENROUTER_KEY && -t 0 ]]; then
+        read -r -s -p "OpenRouter API key (Enter to skip): " OPENROUTER_KEY; echo
     fi
     TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
     log "Writing config $CONF_FILE"
     umask 027
     cat >"$CONF_FILE" <<EOF
 # Gundil AI Agent config. Restart after edits: systemctl restart $SERVICE
+# Chat model provider: ollama (free, local GPU) | openrouter (free models) | minimax (paid)
+GUNDIL_LLM_PROVIDER=$PROVIDER
+# Ollama: local model. Small models fit the 2 GB GPU: qwen3:1.7b, gemma3:1b, qwen3:0.6b
+OLLAMA_CHAT_MODEL=$OLLAMA_MODEL
+OLLAMA_NUM_CTX=4096
+# OpenRouter: free key at openrouter.ai. Free models end in ":free" or use openrouter/free
+OPENROUTER_API_KEY=$OPENROUTER_KEY
+OPENROUTER_MODEL=openrouter/free
+# MiniMax (paid)
 MINIMAX_API_KEY=$MINIMAX_KEY
 MINIMAX_BASE_URL=https://api.minimax.io/v1
 MINIMAX_MODEL=$MODEL
 # low | medium | high | max (empty = model default)
 MINIMAX_REASONING_EFFORT=medium
-MINIMAX_MAX_TOKENS=2048
+GUNDIL_MAX_TOKENS=2048
 # Token for the web chat and the API (Authorization: Bearer <token>)
 GUNDIL_API_TOKEN=$TOKEN
 GUNDIL_HOST=$BIND
@@ -182,7 +245,7 @@ chmod 0640 "$CONF_FILE"
 log "Installing systemd service"
 cat >/etc/systemd/system/$SERVICE.service <<EOF
 [Unit]
-Description=Gundil AI Agent (MiniMax)
+Description=Gundil AI Agent
 After=network-online.target ollama.service
 Wants=network-online.target
 
@@ -223,11 +286,15 @@ echo
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 # shellcheck disable=SC1090
 TOKEN_NOW=$(. "$CONF_FILE"; echo "$GUNDIL_API_TOKEN")
-# shellcheck disable=SC1090
-KEY_NOW=$(. "$CONF_FILE"; echo "$MINIMAX_API_KEY")
+case "$PROVIDER" in
+    ollama) MODEL_NOW="$OLLAMA_MODEL (local GPU, free)"; KEY_NAME="" ;;
+    openrouter) MODEL_NOW="$(get_conf OPENROUTER_MODEL) (OpenRouter)"; KEY_NAME=OPENROUTER_API_KEY ;;
+    *) MODEL_NOW="$(get_conf MINIMAX_MODEL) (MiniMax, paid)"; KEY_NAME=MINIMAX_API_KEY ;;
+esac
 log "Gundil $(cat "$APP_DIR/VERSION") is running"
 cat <<EOF
 
+  Model    : $MODEL_NOW
   Web chat : http://${IP:-<server-ip>}:$PORT_NOW/
   API      : http://${IP:-<server-ip>}:$PORT_NOW/api/chat
   OpenAI   : http://${IP:-<server-ip>}:$PORT_NOW/v1  (model: gundil)
@@ -237,4 +304,6 @@ cat <<EOF
   Uninstall: sudo $APP_DIR/uninstall.sh
 
 EOF
-[[ -n $KEY_NOW ]] || warn "MINIMAX_API_KEY is empty. Set it in $CONF_FILE, then: systemctl restart $SERVICE"
+if [[ -n $KEY_NAME && -z $(get_conf "$KEY_NAME") ]]; then
+    warn "$KEY_NAME is empty. Set it in $CONF_FILE, then: systemctl restart $SERVICE"
+fi

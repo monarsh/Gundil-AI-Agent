@@ -9,7 +9,7 @@ import threading
 
 from .config import Settings
 from .embed import Embedder
-from .llm import MiniMaxClient
+from .llm import LLMClient
 from .memory import MemoryStore
 
 log = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ FACT_PROMPT = (
 
 
 class Agent:
-    def __init__(self, settings: Settings, store: MemoryStore, llm: MiniMaxClient,
+    def __init__(self, settings: Settings, store: MemoryStore, llm: LLMClient,
                  embedder: Embedder):
         self.s = settings
         self.store = store

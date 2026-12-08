@@ -179,8 +179,8 @@ $("inp").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftK
 
 fetch("/health").then((r) => r.json()).then((h) => {
   const gpu = h.gpu.available ? `${h.gpu.name} ${h.gpu.memory_used_mib}/${h.gpu.memory_total_mib} MiB` : "no GPU";
-  $("status").textContent = `v${h.version} · ${h.model} · ${gpu} · memory: ${h.embeddings.available ? "vector" : "keyword"}`
-    + (h.minimax_key_set ? "" : " · MINIMAX_API_KEY missing!");
+  $("status").textContent = `v${h.version} · ${h.provider}: ${h.model} · ${gpu} · memory: ${h.embeddings.available ? "vector" : "keyword"}`
+    + (h.key_set ? "" : " · API key missing!");
 });
 setToken(false);
 if (sid) openSession(sid).catch(() => newChat());

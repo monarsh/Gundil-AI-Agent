@@ -12,6 +12,19 @@ def _env(name: str, default: str = "") -> str:
 
 @dataclass
 class Settings:
+    # minimax (paid) | ollama (free, local GPU) | openrouter (free models, needs free key)
+    llm_provider: str = field(default_factory=lambda: _env("GUNDIL_LLM_PROVIDER", "minimax").lower())
+    openrouter_api_key: str = field(default_factory=lambda: _env("OPENROUTER_API_KEY"))
+    openrouter_base_url: str = field(
+        default_factory=lambda: _env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    )
+    openrouter_model: str = field(
+        default_factory=lambda: _env("OPENROUTER_MODEL", "openrouter/free") or "openrouter/free"
+    )
+    ollama_chat_model: str = field(
+        default_factory=lambda: _env("OLLAMA_CHAT_MODEL", "qwen3:1.7b") or "qwen3:1.7b"
+    )
+    ollama_num_ctx: int = field(default_factory=lambda: int(_env("OLLAMA_NUM_CTX", "4096")))
     minimax_api_key: str = field(default_factory=lambda: _env("MINIMAX_API_KEY"))
     minimax_base_url: str = field(
         default_factory=lambda: _env("MINIMAX_BASE_URL", "https://api.minimax.io/v1").rstrip("/")
@@ -19,7 +32,9 @@ class Settings:
     minimax_model: str = field(default_factory=lambda: _env("MINIMAX_MODEL", "MiniMax-M4") or "MiniMax-M4")
     # low | medium | high | max. Empty = model default. MiniMax-M3 ignores it.
     reasoning_effort: str = field(default_factory=lambda: _env("MINIMAX_REASONING_EFFORT", "medium"))
-    max_tokens: int = field(default_factory=lambda: int(_env("MINIMAX_MAX_TOKENS", "2048")))
+    max_tokens: int = field(
+        default_factory=lambda: int(_env("GUNDIL_MAX_TOKENS", _env("MINIMAX_MAX_TOKENS", "2048")))
+    )
     api_token: str = field(default_factory=lambda: _env("GUNDIL_API_TOKEN"))
     db_path: str = field(default_factory=lambda: _env("GUNDIL_DB_PATH", "./gundil.db"))
     ollama_url: str = field(

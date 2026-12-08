@@ -25,31 +25,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install
-        run: sudo ./scripts/install.sh --minimax-key dummy-key --port 8080
+      - name: Install (free local model)
+        run: sudo ./scripts/install.sh --provider ollama --ollama-model qwen3:0.6b --port 8080
       - name: Check health and auth
         run: |
           curl -fsS http://127.0.0.1:8080/health | tee health.json
-          python3 -c "import json; h=json.load(open('health.json')); assert h['minimax_key_set']"
+          python3 -c "import json; h=json.load(open('health.json')); assert h['key_set'] and h['provider']=='ollama'"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/chat \
             -H 'Content-Type: application/json' -d '{"message":"hi"}')
           test "$code" = "401"
-          TOKEN=$(sudo grep '^GUNDIL_API_TOKEN=' /etc/gundil/gundil.env | cut -d= -f2-)
-          curl -fsS http://127.0.0.1:8080/api/sessions -H "Authorization: Bearer $TOKEN"
-      - name: Check embeddings (Ollama)
+      - name: Real chat (web API + OpenAI API share memory)
         run: |
-          sleep 5
-          curl -fsS http://127.0.0.1:11434/api/embed -d '{"model":"nomic-embed-text","input":"test"}' | head -c 200
+          TOKEN=$(sudo grep '^GUNDIL_API_TOKEN=' /etc/gundil/gundil.env | cut -d= -f2-)
+          curl -fsS --max-time 600 http://127.0.0.1:8080/api/chat -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' -H 'X-Gundil-Client: web' \
+            -d '{"message":"My cat is called Bolt. Reply with one short sentence."}' | tee r1.json
+          python3 -c "import json; r=json.load(open('r1.json')); assert r['reply'].strip()"
+          curl -fsS --max-time 600 http://127.0.0.1:8080/v1/chat/completions -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"gundil","messages":[{"role":"user","content":"What is my cat called?"}]}' | tee r2.json
+          python3 -c "import json; r=json.load(open('r2.json')); print(r['choices'][0]['message']['content'])"
+          curl -fsS "http://127.0.0.1:8080/api/memories?q=cat" -H "Authorization: Bearer $TOKEN" | grep -q Bolt
       - name: Reinstall (upgrade keeps config)
         run: |
           before=$(sudo md5sum /etc/gundil/gundil.env)
-          sudo ./scripts/install.sh --no-ollama
+          sudo ./scripts/install.sh
           test "$before" = "$(sudo md5sum /etc/gundil/gundil.env)"
-      - name: Reinstall migrates a retired model
+      - name: Reinstall migrates a retired model and switches provider
         run: |
           sudo sed -i 's|^MINIMAX_MODEL=.*|MINIMAX_MODEL=MiniMax-M2|' /etc/gundil/gundil.env
-          sudo ./scripts/install.sh --no-ollama
+          sudo ./scripts/install.sh --provider minimax --minimax-key dummy-key
           sudo grep -qx 'MINIMAX_MODEL=MiniMax-M4' /etc/gundil/gundil.env
+          sudo grep -qx 'GUNDIL_LLM_PROVIDER=minimax' /etc/gundil/gundil.env
           curl -fsS http://127.0.0.1:8080/health | grep -q '"model":"MiniMax-M4"'
       - name: Uninstall
         run: |

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from gundil.agent import Agent, parse_fact_list
 from gundil.config import Settings
 from gundil.embed import Embedder
-from gundil.llm import MiniMaxClient, strip_think
+from gundil.llm import LLMClient, LLMError, MiniMaxClient, strip_think
 from gundil.memory import MemoryStore
 from gundil.server import create_app
 
@@ -179,3 +179,51 @@ def test_model_not_available_falls_back(tmp_path):
     assert client.chat([{"role": "user", "content": "hi"}]) == "ok"
     assert seen == ["MiniMax-M9-Old", "MiniMax-M4"]
     assert s.minimax_model == "MiniMax-M4"
+
+
+def test_ollama_provider(tmp_path):
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append((request.url.path, body))
+        if "think" in body and body["model"] == "gemma3:1b":
+            return httpx.Response(400, json={"error": '"gemma3:1b" does not support thinking'})
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "<think>x</think>hey"}})
+
+    s = Settings(llm_provider="ollama", db_path=str(tmp_path / "o.db"))
+    client = LLMClient(s, httpx.MockTransport(handler))
+    assert client.model == "qwen3:1.7b"
+    assert client.chat([{"role": "user", "content": "hi"}]) == "hey"
+    path, body = seen[-1]
+    assert path == "/api/chat" and body["think"] is False and body["options"]["num_ctx"] == 4096
+    assert "authorization" not in {k.lower() for k in body}
+    s.ollama_chat_model = "gemma3:1b"
+    assert client.chat([{"role": "user", "content": "hi"}]) == "hey"
+    assert "think" not in seen[-1][1]
+
+
+def test_openrouter_provider(tmp_path):
+    def handler(request):
+        assert request.headers["authorization"] == "Bearer or-key"
+        assert request.url.path == "/api/v1/chat/completions"
+        body = json.loads(request.content)
+        assert body["model"] == "openrouter/free" and "reasoning_split" not in body
+        return httpx.Response(200, json={"choices": [{"message": {"content": "free answer"}}]})
+
+    s = Settings(llm_provider="openrouter", openrouter_api_key="or-key", db_path=str(tmp_path / "r.db"))
+    client = LLMClient(s, httpx.MockTransport(handler))
+    assert client.chat([{"role": "user", "content": "hi"}]) == "free answer"
+    s.openrouter_api_key = ""
+    with pytest.raises(LLMError, match="OPENROUTER_API_KEY"):
+        LLMClient(s).chat([{"role": "user", "content": "hi"}])
+
+
+def test_minimax_402_gives_clear_error(tmp_path):
+    def handler(request):
+        return httpx.Response(402, json={"type": "error", "error": {
+            "type": "insufficient_balance_error", "message": "insufficient balance (1008)"}})
+
+    s = Settings(minimax_api_key="mm-key", db_path=str(tmp_path / "b.db"))
+    with pytest.raises(LLMError, match=r"no balance.*--provider ollama"):
+        LLMClient(s, httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])
