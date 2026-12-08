@@ -25,6 +25,8 @@ MINIMAX_KEY=""
 MODEL=MiniMax-M4
 MODEL_SET=0
 WITH_DRIVER=0
+DEVICE=""   # cpu | gpu | "" (keep current)
+CPU_DROPIN=/etc/systemd/system/ollama.service.d/gundil-cpu.conf
 WITH_OLLAMA=1
 
 usage() {
@@ -44,6 +46,8 @@ Options:
   --port N              HTTP port (default: $PORT)
   --bind ADDR           Bind address (default: $BIND, all interfaces)
   --with-nvidia-driver  Install the Debian NVIDIA driver (needs contrib/non-free, then reboot)
+  --cpu                 Run local models on the CPU only (no GPU needed)
+  --gpu                 Run local models on the NVIDIA GPU (default; undoes --cpu)
   --no-ollama           Do not install Ollama (memory then uses keyword search, no GPU)
   -h, --help            Show this help
 EOF
@@ -60,6 +64,8 @@ while [[ $# -gt 0 ]]; do
         --port) PORT="${2:?}"; PORT_SET=1; shift 2 ;;
         --bind) BIND="${2:?}"; BIND_SET=1; shift 2 ;;
         --with-nvidia-driver) WITH_DRIVER=1; shift ;;
+        --cpu) DEVICE=cpu; shift ;;
+        --gpu) DEVICE=gpu; shift ;;
         --no-ollama) WITH_OLLAMA=0; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
@@ -103,6 +109,16 @@ case "$PROVIDER" in
     ollama|openrouter|minimax) ;;
     *) die "Unknown provider: $PROVIDER (use ollama, openrouter or minimax)" ;;
 esac
+if [[ $DEVICE == cpu && $WITH_DRIVER -eq 1 ]]; then
+    die "--cpu and --with-nvidia-driver do not go together."
+fi
+# Keep the current mode on upgrade when no flag is given.
+if [[ -z $DEVICE ]]; then
+    if [[ -f $CPU_DROPIN ]]; then DEVICE=cpu; else DEVICE=gpu; fi
+    DEVICE_SET=0
+else
+    DEVICE_SET=1
+fi
 if [[ $PROVIDER == ollama && $WITH_OLLAMA -eq 0 ]]; then
     die "--provider ollama needs Ollama. Remove --no-ollama."
 fi
@@ -135,7 +151,9 @@ APT sources (/etc/apt/sources.list or /etc/apt/sources.list.d/debian.sources), r
     exit 0
 fi
 
-if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
+if [[ $DEVICE == cpu ]]; then
+    log "CPU mode: local models run on the CPU. The GPU is not used."
+elif command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
     log "GPU driver OK: $(nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader)"
 elif [[ -n $GPU_PCI ]]; then
     warn "NVIDIA GPU found ($GPU_PCI), but nvidia-smi does not work. Run with --with-nvidia-driver."
@@ -183,8 +201,21 @@ EOF
         systemctl daemon-reload
     fi
 
+    # CPU mode: hide the GPU from Ollama with a systemd drop-in. GPU mode: remove the drop-in.
+    OLLAMA_RESTART=0
+    if [[ $DEVICE == cpu && ! -f $CPU_DROPIN ]]; then
+        log "Setting Ollama to CPU only"
+        install -d -m 0755 "$(dirname "$CPU_DROPIN")"
+        printf '[Service]\nEnvironment="CUDA_VISIBLE_DEVICES=-1"\n' >"$CPU_DROPIN"
+        OLLAMA_RESTART=1
+    elif [[ $DEVICE == gpu && -f $CPU_DROPIN ]]; then
+        log "Setting Ollama to use the GPU"
+        rm -f "$CPU_DROPIN"
+        OLLAMA_RESTART=1
+    fi
+    systemctl daemon-reload
     systemctl enable ollama >/dev/null 2>&1 || true
-    if ! ollama_up; then
+    if [[ $OLLAMA_RESTART -eq 1 ]] || ! ollama_up; then
         log "Starting the Ollama service"
         systemctl restart ollama || true
     fi
@@ -221,7 +252,7 @@ EOF
             warn "Could not pull $EMBED_MODEL. Memory falls back to keyword search."
         fi
         if [[ $PROVIDER == ollama ]]; then
-            log "Pulling chat model $OLLAMA_MODEL (free, runs on the GPU)"
+            log "Pulling chat model $OLLAMA_MODEL (free, runs on the ${DEVICE^^})"
             ollama pull "$OLLAMA_MODEL" || die "Could not pull $OLLAMA_MODEL."
             log "Loading $OLLAMA_MODEL to test it"
             LOAD_OUT=$(curl -sS --max-time 600 http://127.0.0.1:11434/api/generate \
@@ -288,6 +319,7 @@ if [[ -f $CONF_FILE ]]; then
         MODEL_SET=1
     fi
     if [[ $MODEL_SET -eq 1 ]]; then set_conf MINIMAX_MODEL "$MODEL"; fi
+    if [[ $DEVICE_SET -eq 1 || -z $(get_conf GUNDIL_DEVICE) ]]; then set_conf GUNDIL_DEVICE "$DEVICE"; fi
     if [[ $PORT_SET -eq 1 ]]; then set_conf GUNDIL_PORT "$PORT"; fi
     if [[ $BIND_SET -eq 1 ]]; then set_conf GUNDIL_HOST "$BIND"; fi
 else
@@ -304,6 +336,8 @@ else
 # Gundil AI Agent config. Restart after edits: systemctl restart $SERVICE
 # Chat model provider: ollama (free, local GPU) | openrouter (free models) | minimax (paid)
 GUNDIL_LLM_PROVIDER=$PROVIDER
+# Where local models run: gpu | cpu (change with: install.sh --cpu or --gpu)
+GUNDIL_DEVICE=$DEVICE
 # Ollama: local model. Small models fit the 2 GB GPU: qwen3:1.7b, gemma3:1b, qwen3:0.6b
 OLLAMA_CHAT_MODEL=$OLLAMA_MODEL
 OLLAMA_NUM_CTX=4096
@@ -381,7 +415,7 @@ IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 # shellcheck disable=SC1090
 TOKEN_NOW=$(. "$CONF_FILE"; echo "$GUNDIL_API_TOKEN")
 case "$PROVIDER" in
-    ollama) MODEL_NOW="$OLLAMA_MODEL (local GPU, free)"; KEY_NAME="" ;;
+    ollama) MODEL_NOW="$OLLAMA_MODEL (local ${DEVICE^^}, free)"; KEY_NAME="" ;;
     openrouter) MODEL_NOW="$(get_conf OPENROUTER_MODEL) (OpenRouter)"; KEY_NAME=OPENROUTER_API_KEY ;;
     *) MODEL_NOW="$(get_conf MINIMAX_MODEL) (MiniMax, paid)"; KEY_NAME=MINIMAX_API_KEY ;;
 esac

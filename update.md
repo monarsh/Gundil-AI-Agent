@@ -2,6 +2,14 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.6.0 — 2026-12-08
+- Add CPU mode. `install.sh --cpu` runs local models on the CPU only. No GPU or NVIDIA driver needed.
+- Add `install.sh --gpu` to go back to the GPU. Without a flag, an upgrade keeps the current mode.
+- CPU mode hides the GPU from Ollama with `/etc/systemd/system/ollama.service.d/gundil-cpu.conf`.
+- Config: add `GUNDIL_DEVICE` (gpu | cpu). `/health` and the web UI show it.
+- Uninstall `--remove-ollama` also removes the Ollama systemd drop-in folder.
+- CI: install in CPU mode and check `ollama ps` shows 100% CPU. Then switch back with `--gpu`.
+
 ## v0.5.3 — 2026-12-08
 - Fix "llama-server binary not found" (Ollama HTTP 500). The installer now tests that Ollama can run
   a model. If the Ollama install is incomplete (binary without `/usr/local/lib/ollama`), it reinstalls

@@ -50,13 +50,21 @@ sudo ./scripts/install.sh --provider ollama
 Other providers: `--provider openrouter --openrouter-key KEY` (model `nvidia/nemotron-3-ultra-550b-a55b:free`), or `--provider minimax --minimax-key KEY`.
 Change the local model with `--ollama-model gemma3:1b`.
 
+No GPU? Install in CPU mode. Models then run on the CPU (slower, no NVIDIA driver needed):
+
+```bash
+sudo ./scripts/install.sh --provider ollama --cpu
+```
+
+Run `sudo ./scripts/install.sh --gpu` to go back to the GPU.
+
 If the NVIDIA driver is missing, add `contrib non-free non-free-firmware` to your APT sources, then:
 
 ```bash
 sudo ./scripts/install.sh --with-nvidia-driver
 ```
 
-Reboot, then run the installer again. Other options: `--model NAME` (MiniMax), `--port N`, `--bind ADDR`, `--no-ollama`.
+Reboot, then run the installer again. Other options: `--cpu`, `--gpu`, `--model NAME` (MiniMax), `--port N`, `--bind ADDR`, `--no-ollama`.
 Run the installer again to upgrade. It keeps the config and the data.
 
 ## Use

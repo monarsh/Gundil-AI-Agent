@@ -178,7 +178,7 @@ $("f").onsubmit = send;
 $("inp").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) send(e); });
 
 fetch("/health").then((r) => r.json()).then((h) => {
-  const gpu = h.gpu.available ? `${h.gpu.name} ${h.gpu.memory_used_mib}/${h.gpu.memory_total_mib} MiB` : "no GPU";
+  const gpu = h.device === "cpu" ? "CPU mode" : h.gpu.available ? `${h.gpu.name} ${h.gpu.memory_used_mib}/${h.gpu.memory_total_mib} MiB` : "no GPU";
   $("status").textContent = `v${h.version} · ${h.provider}: ${h.model} · ${gpu} · memory: ${h.embeddings.available ? "vector" : "keyword"}`
     + (h.key_set ? "" : " · API key missing!");
 });

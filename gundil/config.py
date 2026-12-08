@@ -31,6 +31,7 @@ class Settings:
     ollama_chat_model: str = field(
         default_factory=lambda: _env("OLLAMA_CHAT_MODEL", "qwen3:1.7b") or "qwen3:1.7b"
     )
+    device: str = field(default_factory=lambda: _env("GUNDIL_DEVICE", "gpu").lower())
     ollama_num_ctx: int = field(default_factory=lambda: int(_env("OLLAMA_NUM_CTX", "4096")))
     minimax_api_key: str = field(default_factory=lambda: _env("MINIMAX_API_KEY"))
     minimax_base_url: str = field(

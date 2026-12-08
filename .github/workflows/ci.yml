@@ -25,12 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install (free local model)
-        run: sudo ./scripts/install.sh --provider ollama --ollama-model qwen3:0.6b --port 8080
+      - name: Install (free local model, CPU mode)
+        run: |
+          sudo ./scripts/install.sh --provider ollama --ollama-model qwen3:0.6b --port 8080 --cpu
+          test -f /etc/systemd/system/ollama.service.d/gundil-cpu.conf
+          ollama ps
+          ollama ps | grep qwen3:0.6b | grep -q '100% CPU'
       - name: Check health and auth
         run: |
           curl -fsS http://127.0.0.1:8080/health | tee health.json
-          python3 -c "import json; h=json.load(open('health.json')); assert h['key_set'] and h['provider']=='ollama'"
+          python3 -c "import json; h=json.load(open('health.json')); assert h['key_set'] and h['provider']=='ollama' and h['device']=='cpu'"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/chat \
             -H 'Content-Type: application/json' -d '{"message":"hi"}')
           test "$code" = "401"
@@ -57,12 +61,15 @@ jobs:
           curl -fsS http://127.0.0.1:11434/api/version
           systemctl is-active --quiet ollama
           curl -fsS http://127.0.0.1:11434/api/embed -d '{"model":"nomic-embed-text","input":"x"}' | grep -q embeddings
+          test -f /etc/systemd/system/ollama.service.d/gundil-cpu.conf  # CPU mode kept on upgrade
           test "$before" = "$(sudo md5sum /etc/gundil/gundil.env)"
       - name: Reinstall migrates old models and switches provider
         run: |
           sudo sed -i 's|^MINIMAX_MODEL=.*|MINIMAX_MODEL=MiniMax-M2|' /etc/gundil/gundil.env
           sudo sed -i 's|^OPENROUTER_MODEL=.*|OPENROUTER_MODEL=openrouter/free|' /etc/gundil/gundil.env
-          sudo ./scripts/install.sh --provider minimax --minimax-key dummy-key
+          sudo ./scripts/install.sh --provider minimax --minimax-key dummy-key --gpu
+          test ! -f /etc/systemd/system/ollama.service.d/gundil-cpu.conf
+          sudo grep -qx 'GUNDIL_DEVICE=gpu' /etc/gundil/gundil.env
           sudo grep -qx 'MINIMAX_MODEL=MiniMax-M4' /etc/gundil/gundil.env
           sudo grep -qx 'GUNDIL_LLM_PROVIDER=minimax' /etc/gundil/gundil.env
           sudo grep -qx 'OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free' /etc/gundil/gundil.env

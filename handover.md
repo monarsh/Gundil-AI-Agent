@@ -1,7 +1,7 @@
 # Handover
 
 ## Current state
-- Version: 0.5.3 (see `VERSION`). Branch: `main`.
+- Version: 0.6.0 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
 - The agent works. Unit tests pass with mocked providers.
 - CI runs a real chat with Ollama `qwen3:0.6b` on a GitHub-hosted runner (CPU).
@@ -23,6 +23,12 @@
   v0.5.2 suggests the closest pulled model name in that error.
 - User then got "llama-server binary not found": Ollama binary was copied without `/usr/local/lib/ollama`.
   v0.5.3 installer detects this with an embed test and reinstalls Ollama (official script).
+  CI reproduced the same error and the repair worked.
+
+## CPU / GPU mode (`--cpu`, `--gpu`)
+- CPU mode writes `/etc/systemd/system/ollama.service.d/gundil-cpu.conf` with `CUDA_VISIBLE_DEVICES=-1`.
+- GPU mode removes it. No flag = keep the current mode. Config `GUNDIL_DEVICE` records it for `/health`.
+- `--cpu` with `--with-nvidia-driver` is refused.
 
 ## Providers (`GUNDIL_LLM_PROVIDER`)
 - `ollama`: native `/api/chat`, `think: false`, `OLLAMA_CHAT_MODEL` (default `qwen3:1.7b`), `OLLAMA_NUM_CTX` 4096.

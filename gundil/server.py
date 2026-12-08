@@ -101,7 +101,8 @@ def create_app(settings: Settings | None = None, agent: Agent | None = None) -> 
             "key_set": agent.llm.provider == "ollama" or bool(
                 settings.minimax_api_key if agent.llm.provider == "minimax" else settings.openrouter_api_key),
             "embeddings": {"model": settings.embed_model, "available": agent.embedder.available},
-            "gpu": gpu_status(),
+            "device": settings.device,
+            "gpu": gpu_status() if settings.device != "cpu" else {"available": False, "detail": "CPU mode"},
         }
 
     # ---- REST API (web chat uses this too) ----

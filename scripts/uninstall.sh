@@ -65,6 +65,7 @@ if [[ $REMOVE_OLLAMA -eq 1 ]]; then
     log "Removing Ollama"
     systemctl disable --now ollama >/dev/null 2>&1 || true
     rm -f /etc/systemd/system/ollama.service
+    rm -rf /etc/systemd/system/ollama.service.d
     systemctl daemon-reload
     rm -f "$(command -v ollama 2>/dev/null || echo /usr/local/bin/ollama)"
     rm -rf /usr/local/lib/ollama /usr/share/ollama
