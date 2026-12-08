@@ -16,7 +16,7 @@ class Settings:
     minimax_base_url: str = field(
         default_factory=lambda: _env("MINIMAX_BASE_URL", "https://api.minimax.io/v1").rstrip("/")
     )
-    minimax_model: str = field(default_factory=lambda: _env("MINIMAX_MODEL", "MiniMax-M4"))
+    minimax_model: str = field(default_factory=lambda: _env("MINIMAX_MODEL", "MiniMax-M4") or "MiniMax-M4")
     # low | medium | high | max. Empty = model default. MiniMax-M3 ignores it.
     reasoning_effort: str = field(default_factory=lambda: _env("MINIMAX_REASONING_EFFORT", "medium"))
     max_tokens: int = field(default_factory=lambda: int(_env("MINIMAX_MAX_TOKENS", "2048")))

@@ -45,7 +45,7 @@ If the NVIDIA driver is missing, add `contrib non-free non-free-firmware` to you
 sudo ./scripts/install.sh --with-nvidia-driver
 ```
 
-Reboot, then run the installer again. Other options: `--port N`, `--bind ADDR`, `--no-ollama`.
+Reboot, then run the installer again. Other options: `--model NAME`, `--port N`, `--bind ADDR`, `--no-ollama`.
 Run the installer again to upgrade. It keeps the config and the data.
 
 ## Use

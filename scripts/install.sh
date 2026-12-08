@@ -16,6 +16,8 @@ BIND=0.0.0.0
 PORT_SET=0
 BIND_SET=0
 MINIMAX_KEY=""
+MODEL=MiniMax-M4
+MODEL_SET=0
 WITH_DRIVER=0
 WITH_OLLAMA=1
 
@@ -25,6 +27,7 @@ Usage: sudo ./scripts/install.sh [options]
 
 Options:
   --minimax-key KEY     MiniMax API key (else you are asked, or edit $CONF_FILE later)
+  --model NAME          MiniMax model (default: $MODEL)
   --port N              HTTP port (default: $PORT)
   --bind ADDR           Bind address (default: $BIND, all interfaces)
   --with-nvidia-driver  Install the Debian NVIDIA driver (needs contrib/non-free, then reboot)
@@ -36,6 +39,7 @@ EOF
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --minimax-key) MINIMAX_KEY="${2:?}"; shift 2 ;;
+        --model) MODEL="${2:?}"; MODEL_SET=1; shift 2 ;;
         --port) PORT="${2:?}"; PORT_SET=1; shift 2 ;;
         --bind) BIND="${2:?}"; BIND_SET=1; shift 2 ;;
         --with-nvidia-driver) WITH_DRIVER=1; shift ;;
@@ -129,6 +133,19 @@ if [[ -f $CONF_FILE ]]; then
     if [[ -n $MINIMAX_KEY ]]; then
         sed -i "s|^MINIMAX_API_KEY=.*|MINIMAX_API_KEY=$MINIMAX_KEY|" "$CONF_FILE"
     fi
+    # Replace a model that MiniMax has retired (abab*, MiniMax-Text-01, MiniMax-M1, MiniMax-M2*).
+    OLD_MODEL=$(sed -n 's/^MINIMAX_MODEL=//p' "$CONF_FILE" | tail -1)
+    if [[ $MODEL_SET -eq 0 ]] && echo "$OLD_MODEL" | grep -qiE '^(abab.*|MiniMax-(Text-01|M1|M2)([.-].*)?)$'; then
+        warn "Model $OLD_MODEL is retired by MiniMax. Changing it to $MODEL."
+        MODEL_SET=1
+    fi
+    if [[ $MODEL_SET -eq 1 ]]; then
+        if grep -q '^MINIMAX_MODEL=' "$CONF_FILE"; then
+            sed -i "s|^MINIMAX_MODEL=.*|MINIMAX_MODEL=$MODEL|" "$CONF_FILE"
+        else
+            echo "MINIMAX_MODEL=$MODEL" >>"$CONF_FILE"
+        fi
+    fi
     if [[ $PORT_SET -eq 1 ]]; then sed -i "s|^GUNDIL_PORT=.*|GUNDIL_PORT=$PORT|" "$CONF_FILE"; fi
     if [[ $BIND_SET -eq 1 ]]; then sed -i "s|^GUNDIL_HOST=.*|GUNDIL_HOST=$BIND|" "$CONF_FILE"; fi
 else
@@ -142,7 +159,7 @@ else
 # Gundil AI Agent config. Restart after edits: systemctl restart $SERVICE
 MINIMAX_API_KEY=$MINIMAX_KEY
 MINIMAX_BASE_URL=https://api.minimax.io/v1
-MINIMAX_MODEL=MiniMax-M4
+MINIMAX_MODEL=$MODEL
 # low | medium | high | max (empty = model default)
 MINIMAX_REASONING_EFFORT=medium
 MINIMAX_MAX_TOKENS=2048

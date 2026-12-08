@@ -45,6 +45,12 @@ jobs:
           before=$(sudo md5sum /etc/gundil/gundil.env)
           sudo ./scripts/install.sh --no-ollama
           test "$before" = "$(sudo md5sum /etc/gundil/gundil.env)"
+      - name: Reinstall migrates a retired model
+        run: |
+          sudo sed -i 's|^MINIMAX_MODEL=.*|MINIMAX_MODEL=MiniMax-M2|' /etc/gundil/gundil.env
+          sudo ./scripts/install.sh --no-ollama
+          sudo grep -qx 'MINIMAX_MODEL=MiniMax-M4' /etc/gundil/gundil.env
+          curl -fsS http://127.0.0.1:8080/health | grep -q '"model":"MiniMax-M4"'
       - name: Uninstall
         run: |
           sudo /opt/gundil/uninstall.sh -y --purge --remove-ollama

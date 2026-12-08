@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import re
 
 import httpx
 
 from .config import Settings
+
+log = logging.getLogger(__name__)
+
+DEFAULT_MODEL = "MiniMax-M4"
+# Models MiniMax has retired. A config that still names one is switched to DEFAULT_MODEL.
+RETIRED_MODEL_RE = re.compile(r"^(abab[\w.-]*|MiniMax-(Text-01|M1|M2)([.-][\w.-]*)?)$", re.IGNORECASE)
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
@@ -27,6 +34,20 @@ class MiniMaxClient:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
         self.s = settings
         self._http = httpx.Client(timeout=httpx.Timeout(300.0, connect=15.0), transport=transport)
+        if RETIRED_MODEL_RE.match(self.s.minimax_model):
+            log.warning("Model %s is retired by MiniMax. Using %s. Update MINIMAX_MODEL in the config.",
+                        self.s.minimax_model, DEFAULT_MODEL)
+            self.s.minimax_model = DEFAULT_MODEL
+
+    def _post(self, body: dict) -> httpx.Response:
+        try:
+            return self._http.post(
+                f"{self.s.minimax_base_url}/chat/completions",
+                json=body,
+                headers={"Authorization": f"Bearer {self.s.minimax_api_key}"},
+            )
+        except httpx.HTTPError as e:
+            raise LLMError(f"MiniMax request failed: {e}") from e
 
     def chat(self, messages: list[dict], reasoning_effort: str | None = None,
              max_tokens: int | None = None) -> str:
@@ -41,14 +62,12 @@ class MiniMaxClient:
         effort = self.s.reasoning_effort if reasoning_effort is None else reasoning_effort
         if effort:
             body["reasoning_effort"] = effort
-        try:
-            r = self._http.post(
-                f"{self.s.minimax_base_url}/chat/completions",
-                json=body,
-                headers={"Authorization": f"Bearer {self.s.minimax_api_key}"},
-            )
-        except httpx.HTTPError as e:
-            raise LLMError(f"MiniMax request failed: {e}") from e
+        r = self._post(body)
+        if r.status_code == 404 and "no longer available" in r.text and body["model"] != DEFAULT_MODEL:
+            log.warning("Model %s is no longer available. Switching to %s. Update MINIMAX_MODEL.",
+                        body["model"], DEFAULT_MODEL)
+            self.s.minimax_model = body["model"] = DEFAULT_MODEL
+            r = self._post(body)
         if r.status_code != 200:
             raise LLMError(f"MiniMax HTTP {r.status_code}: {r.text[:500]}")
         data = r.json()

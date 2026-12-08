@@ -2,6 +2,14 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.3.0 — 2026-12-08
+- Fix HTTP 404 "model MiniMax-M2 is no longer available". Retired models (`abab*`, `MiniMax-Text-01`,
+  `MiniMax-M1`, `MiniMax-M2*`) in the config now switch to `MiniMax-M4` at startup.
+- If MiniMax returns "no longer available" for any model, the agent retries once with `MiniMax-M4`.
+- Installer: on upgrade, change a retired `MINIMAX_MODEL` in `/etc/gundil/gundil.env` to `MiniMax-M4`.
+- Installer: add `--model NAME`.
+- CI: test the retired-model migration in the install end-to-end job.
+
 ## v0.2.1 — 2026-12-08
 - Fix CI: `pytest` could not import `gundil`. Add `pythonpath` to `pyproject.toml`.
 

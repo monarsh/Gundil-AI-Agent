@@ -148,3 +148,34 @@ def test_llm_error_returns_502(tmp_path):
     r = c.post("/api/chat", json={"message": "hi"}, headers=AUTH)
     assert r.status_code == 502
     assert "MINIMAX_API_KEY" in r.json()["detail"]
+
+
+def test_retired_model_in_config_is_replaced(tmp_path):
+    s = Settings(minimax_api_key="mm-key", minimax_model="MiniMax-M2", db_path=str(tmp_path / "r.db"))
+    MiniMaxClient(s)
+    assert s.minimax_model == "MiniMax-M4"
+    for name in ("MiniMax-M2.7", "MiniMax-M1", "abab6.5s-chat", "MiniMax-Text-01"):
+        s.minimax_model = name
+        MiniMaxClient(s)
+        assert s.minimax_model == "MiniMax-M4"
+    s.minimax_model = "MiniMax-M3.1-Flash"
+    MiniMaxClient(s)
+    assert s.minimax_model == "MiniMax-M3.1-Flash"
+
+
+def test_model_not_available_falls_back(tmp_path):
+    seen = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        seen.append(model)
+        if model != "MiniMax-M4":
+            return httpx.Response(404, json={"type": "error", "error": {
+                "type": "not_found_error", "message": f'The model "{model}" is no longer available. (2069)'}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    s = Settings(minimax_api_key="mm-key", minimax_model="MiniMax-M9-Old", db_path=str(tmp_path / "f.db"))
+    client = MiniMaxClient(s, httpx.MockTransport(handler))
+    assert client.chat([{"role": "user", "content": "hi"}]) == "ok"
+    assert seen == ["MiniMax-M9-Old", "MiniMax-M4"]
+    assert s.minimax_model == "MiniMax-M4"

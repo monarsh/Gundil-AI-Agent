@@ -1,10 +1,14 @@
 # Handover
 
 ## Current state
-- Version: 0.2.1 (see `VERSION`). Branch: `main`.
+- Version: 0.3.0 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
 - The agent works. Unit tests pass with a mocked MiniMax and Ollama.
 - Not tested yet: a real MiniMax API key, and the real Quadro P620 host.
+- User saw HTTP 404 "MiniMax-M2 is no longer available" on the host. This repo never set M2,
+  so the host config or an older copy named it. v0.3.0 migrates retired models to `MiniMax-M4`.
+  The error text "MiniMax request failed: HTTP 404" does not match this code ("MiniMax HTTP 404").
+  If it comes back, check `/health` version and `/etc/gundil/gundil.env` on the host.
 
 ## Target system
 - Headless Debian 12/13, NVIDIA Quadro P620 (2 GB VRAM, Pascal, compute 6.1).
@@ -13,7 +17,8 @@
 
 ## Code map
 - `gundil/config.py`: settings from environment variables (`/etc/gundil/gundil.env`).
-- `gundil/llm.py`: MiniMax client. OpenAI-compatible `POST {base}/chat/completions`.
+- `gundil/llm.py`: MiniMax client. `RETIRED_MODEL_RE` + 404 fallback to `DEFAULT_MODEL`.
+  OpenAI-compatible `POST {base}/chat/completions`.
   Sends `reasoning_split: true`. Strips `<think>` blocks as a fallback.
 - `gundil/embed.py`: Ollama `/api/embed` client. Sets `available=False` when down.
 - `gundil/memory.py`: SQLite store. Tables: `sessions`, `messages`, `memories` (+ FTS5).
