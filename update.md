@@ -2,6 +2,9 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.2.1 — 2026-12-08
+- Fix CI: `pytest` could not import `gundil`. Add `pythonpath` to `pyproject.toml`.
+
 ## v0.2.0 — 2026-12-08
 - Add the Gundil AI agent (Python, FastAPI). The MiniMax API (`MiniMax-M4`) writes the answers.
 - Add shared memory in SQLite for all web and API sessions: exchanges and extracted facts.

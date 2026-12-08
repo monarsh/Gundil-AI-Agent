@@ -1,7 +1,7 @@
 # Handover
 
 ## Current state
-- Version: 0.2.0 (see `VERSION`). Branch: `main`.
+- Version: 0.2.1 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
 - The agent works. Unit tests pass with a mocked MiniMax and Ollama.
 - Not tested yet: a real MiniMax API key, and the real Quadro P620 host.
