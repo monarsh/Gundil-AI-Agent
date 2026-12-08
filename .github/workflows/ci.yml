@@ -46,10 +46,15 @@ jobs:
             -d '{"model":"gundil","messages":[{"role":"user","content":"What is my cat called?"}]}' | tee r2.json
           python3 -c "import json; r=json.load(open('r2.json')); print(r['choices'][0]['message']['content'])"
           curl -fsS "http://127.0.0.1:8080/api/memories?q=cat" -H "Authorization: Bearer $TOKEN" | grep -q Bolt
-      - name: Reinstall (upgrade keeps config)
+      - name: Reinstall when Ollama has no service (upgrade keeps config)
         run: |
+          sudo systemctl disable --now ollama
+          sudo rm -f /etc/systemd/system/ollama.service
+          sudo systemctl daemon-reload
           before=$(sudo md5sum /etc/gundil/gundil.env)
           sudo ./scripts/install.sh
+          curl -fsS http://127.0.0.1:11434/api/version
+          systemctl is-active --quiet ollama
           test "$before" = "$(sudo md5sum /etc/gundil/gundil.env)"
       - name: Reinstall migrates old models and switches provider
         run: |

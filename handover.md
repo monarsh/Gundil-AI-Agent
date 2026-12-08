@@ -1,7 +1,7 @@
 # Handover
 
 ## Current state
-- Version: 0.5.0 (see `VERSION`). Branch: `main`.
+- Version: 0.5.1 (see `VERSION`). Branch: `main`.
 - Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
 - The agent works. Unit tests pass with mocked providers.
 - CI runs a real chat with Ollama `qwen3:0.6b` on a GitHub-hosted runner (CPU).
@@ -13,6 +13,12 @@
   so the host config or an older copy named it. v0.3.0 migrates retired models to `MiniMax-M4`.
   The error text "MiniMax request failed: HTTP 404" does not match this code ("MiniMax HTTP 404").
   If it comes back, check `/health` version and `/etc/gundil/gundil.env` on the host.
+
+## User host (debian13trixie-aiagent-ip7)
+- Debian 13, Quadro P620, driver 580.173.02, Ollama client 0.40.21.
+- `lspci` shows the GPU without a name (likely a VM with GPU passthrough). Fixed in v0.5.1.
+- Ollama binary existed, but its service did not answer. v0.5.1 creates or starts the service.
+  If it still fails, ask the user for the installer diagnostics output.
 
 ## Providers (`GUNDIL_LLM_PROVIDER`)
 - `ollama`: native `/api/chat`, `think: false`, `OLLAMA_CHAT_MODEL` (default `qwen3:1.7b`), `OLLAMA_NUM_CTX` 4096.

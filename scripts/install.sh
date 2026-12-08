@@ -117,10 +117,10 @@ PYV=$(python3 -c 'import sys; print("%d%02d" % sys.version_info[:2])')
 [[ $PYV -ge 311 ]] || die "Python 3.11 or newer is required (found $(python3 --version))."
 
 # ---- NVIDIA GPU ----
-if lspci | grep -qi 'nvidia'; then
-    log "NVIDIA GPU found: $(lspci | grep -i 'vga\|3d' | grep -i nvidia | head -1 | cut -d: -f3-)"
-else
-    warn "No NVIDIA GPU found with lspci. Embeddings will run on the CPU."
+# Match by PCI vendor ID 10de (NVIDIA). Device names can be missing from lspci, e.g. in a VM.
+GPU_PCI=$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' | grep -iE 'nvidia|\[10de:' | head -1 || true)
+if [[ -z $GPU_PCI ]] && grep -qi '0x10de' /sys/bus/pci/devices/*/vendor 2>/dev/null; then
+    GPU_PCI="NVIDIA device (vendor 10de)"
 fi
 
 if [[ $WITH_DRIVER -eq 1 ]] && ! command -v nvidia-smi >/dev/null; then
@@ -137,28 +137,75 @@ fi
 
 if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
     log "GPU driver OK: $(nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader)"
+elif [[ -n $GPU_PCI ]]; then
+    warn "NVIDIA GPU found ($GPU_PCI), but nvidia-smi does not work. Run with --with-nvidia-driver."
 else
-    warn "nvidia-smi does not work. Run with --with-nvidia-driver, or install the driver yourself."
+    warn "No NVIDIA GPU found. Models will run on the CPU."
 fi
 
-# ---- Ollama (GPU embeddings for memory) ----
+# ---- Ollama (local models on the GPU: memory embeddings and the free chat model) ----
+ollama_up() { curl -fsS --max-time 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; }
+
 if [[ $WITH_OLLAMA -eq 1 ]]; then
     if ! command -v ollama >/dev/null; then
         log "Installing Ollama"
         curl -fsSL https://ollama.com/install.sh | sh
     else
-        log "Ollama already installed: $(ollama --version 2>/dev/null | tail -1)"
+        log "Ollama already installed: $(ollama -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)"
     fi
-    systemctl enable --now ollama >/dev/null 2>&1 || true
-    for _ in $(seq 1 30); do
-        curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break
+
+    # The Ollama binary can exist without its systemd service (manual install). Create the service.
+    if ! systemctl cat ollama.service >/dev/null 2>&1; then
+        log "Creating the Ollama systemd service"
+        id -u ollama >/dev/null 2>&1 || useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
+        usermod -aG video ollama 2>/dev/null || true
+        usermod -aG render ollama 2>/dev/null || true
+        cat >/etc/systemd/system/ollama.service <<EOF
+[Unit]
+Description=Ollama Service
+After=network-online.target
+
+[Service]
+ExecStart=$(command -v ollama) serve
+User=ollama
+Group=ollama
+Restart=always
+RestartSec=3
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+[Install]
+WantedBy=default.target
+EOF
+        systemctl daemon-reload
+    fi
+
+    systemctl enable ollama >/dev/null 2>&1 || true
+    if ! ollama_up; then
+        log "Starting the Ollama service"
+        systemctl restart ollama || true
+    fi
+    for _ in $(seq 1 60); do
+        ollama_up && break
         sleep 1
     done
-    log "Pulling embedding model $EMBED_MODEL"
-    ollama pull "$EMBED_MODEL" || warn "Could not pull $EMBED_MODEL. Memory falls back to keyword search."
-    if [[ $PROVIDER == ollama ]]; then
-        log "Pulling chat model $OLLAMA_MODEL (free, runs on the GPU)"
-        ollama pull "$OLLAMA_MODEL" || die "Could not pull $OLLAMA_MODEL."
+
+    if ollama_up; then
+        log "Ollama service is running"
+        log "Pulling embedding model $EMBED_MODEL"
+        ollama pull "$EMBED_MODEL" || warn "Could not pull $EMBED_MODEL. Memory falls back to keyword search."
+        if [[ $PROVIDER == ollama ]]; then
+            log "Pulling chat model $OLLAMA_MODEL (free, runs on the GPU)"
+            ollama pull "$OLLAMA_MODEL" || die "Could not pull $OLLAMA_MODEL."
+        fi
+    else
+        warn "The Ollama service does not answer on 127.0.0.1:11434. Diagnostics:"
+        systemctl status ollama --no-pager -l 2>&1 | tail -n 15 || true
+        journalctl -u ollama -n 30 --no-pager 2>&1 || true
+        ss -ltnp 2>/dev/null | grep 11434 || echo "(nothing listens on port 11434)"
+        if [[ $PROVIDER == ollama ]]; then
+            die "Ollama does not start. Fix it (see the log above), then run this installer again."
+        fi
+        warn "Memory falls back to keyword search."
     fi
 fi
 

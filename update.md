@@ -2,6 +2,13 @@
 
 Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
 
+## v0.5.1 — 2026-12-08
+- Fix installer: "could not connect to ollama server" when the Ollama binary exists but its service
+  does not. The installer now creates the Ollama systemd service, starts it and waits up to 60 s.
+- If Ollama still does not start, the installer prints the service status, the log and the port check.
+- Fix false warning "No NVIDIA GPU found". Detect the GPU by PCI vendor ID 10de, not by name.
+- CI: test reinstall when the Ollama service is missing.
+
 ## v0.5.0 — 2026-12-08
 - OpenRouter default model is now NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b:free`). It is free and agentic.
 - OpenRouter: send `reasoning: {effort, exclude: true}`. `OPENROUTER_REASONING_EFFORT` defaults to `low`.
