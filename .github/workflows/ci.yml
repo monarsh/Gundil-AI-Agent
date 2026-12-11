@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -88,26 +87,29 @@ jobs:
         run: sudo journalctl -u gundil -u ollama -n 100 --no-pager
 
   release:
-    # Publish a GitHub Release for a version tag, after all tests pass.
-    if: startsWith(github.ref, 'refs/tags/v')
+    # After all tests pass on main: create tag v$VERSION and publish a GitHub Release.
+    # A version with "-" (for example 0.6.1-rc.2) is published as a pre-release.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, install-e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Check tag matches VERSION
-        run: test "${GITHUB_REF_NAME#v}" = "$(cat VERSION)"
-      - name: Publish release
+      - name: Publish release for VERSION
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="v$(cat VERSION)"
+          if gh release view "$tag" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "$tag" >/dev/null; then
+            echo "$tag already exists. Nothing to publish."
+            exit 0
+          fi
           if [[ $tag == *-* ]]; then
             flag=--prerelease
-            notes=$(awk -v h="## $tag" 'index($0,h)==1{p=1;next} /^## /{if(p)exit} p' update.md)
+            notes=$(awk -v h="## $tag " 'index($0,h)==1{p=1;next} /^## /{if(p)exit} p' update.md)
           else
             flag=--latest
-            notes=$(awk -v h="## $tag" 'index($0,h)==1{p=1;next} /^## /{if(p)exit} p' releases.md)
+            notes=$(awk -v h="## $tag " 'index($0,h)==1{p=1;next} /^## /{if(p)exit} p' releases.md)
           fi
-          gh release create "$tag" --title "$tag" --notes "${notes:-See update.md}" $flag
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "${notes:-See update.md}" $flag

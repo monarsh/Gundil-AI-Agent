@@ -4,6 +4,11 @@ Every fix or change is published as a pre-release `vX.Y.Z-rc.N` with a git tag.
 Production releases (`vX.Y.Z`) are made only when the user asks. They are listed in `releases.md`.
 Versions v0.1.0 to v0.6.0 were made before this rule. They have no tags.
 
+## v0.6.1-rc.2 — 2026-12-11
+- Fix tagging: this session cannot push tags (the proxy refuses tag push and tag creation via API).
+  CI now creates the tag `v$VERSION` and the GitHub Release after all tests pass on `main`.
+- v0.6.1-rc.1 has no tag. It was replaced by this version.
+
 ## v0.6.1-rc.1 — 2026-12-11
 - Adopt the pre-release workflow: each change gets a `vX.Y.Z-rc.N` version and a git tag.
 - Add `releases.md` for production release notes.

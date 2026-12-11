@@ -1,7 +1,7 @@
 # Handover
 
 ## Current state
-- Version: 0.6.1-rc.1 (see `VERSION`). Branch: `main`. Repository is public.
+- Version: 0.6.1-rc.2 (see `VERSION`). Branch: `main`. Repository is public.
 - The agent works. Unit tests pass with mocked providers.
 - CI runs a real chat with Ollama `qwen3:0.6b` on a GitHub-hosted runner (CPU).
 - User's MiniMax account returned HTTP 402 (no balance). User wants a free model.
@@ -85,12 +85,15 @@
 8. CI: GitHub-hosted runner if the repository is public (it is). Self-hosted runner if private.
 
 ## Release procedure
+- This session cannot push tags. The proxy refuses `git push` of tags and tag creation via the API.
+- So CI (`release` job in `.github/workflows/ci.yml`) creates the tag and the GitHub Release.
 1. Set `VERSION` (for example `0.6.2-rc.1`). Next rc of the same version: `-rc.2`.
-2. Add the entry to `update.md`. Update this file.
+2. Add the entry to `update.md` (heading `## vX.Y.Z-rc.N — date`). Update this file.
 3. Commit with message `vX.Y.Z-rc.N: <summary>`. Push `main`.
-4. Run `git tag vX.Y.Z-rc.N && git push origin vX.Y.Z-rc.N`.
-5. CI runs on the tag. After the tests pass, the `release` job publishes a GitHub pre-release.
-6. Production: set `VERSION` to `X.Y.Z`, write `releases.md`, commit, push, tag `vX.Y.Z`.
+4. CI runs tests. If they pass, it creates tag `vX.Y.Z-rc.N` and a GitHub pre-release.
+   If the tag exists, CI publishes nothing. So bump `VERSION` for every change.
+5. Production: set `VERSION` to `X.Y.Z`, write `releases.md` (heading `## vX.Y.Z — date`),
+   commit, push. CI tags `vX.Y.Z` and publishes it as the latest release.
 
 ## Next steps
 - User: run `sudo ./scripts/install.sh --provider ollama` on the P620 host and test.
