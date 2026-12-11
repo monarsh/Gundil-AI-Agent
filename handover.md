@@ -1,8 +1,7 @@
 # Handover
 
 ## Current state
-- Version: 0.6.0 (see `VERSION`). Branch: `main`.
-- Git tags: the remote rejects tag push. Put `vX.Y.Z` at the start of each commit message.
+- Version: 0.6.1-rc.1 (see `VERSION`). Branch: `main`. Repository is public.
 - The agent works. Unit tests pass with mocked providers.
 - CI runs a real chat with Ollama `qwen3:0.6b` on a GitHub-hosted runner (CPU).
 - User's MiniMax account returned HTTP 402 (no balance). User wants a free model.
@@ -76,11 +75,22 @@
    - One word for one meaning. No synonyms.
    - No preamble, proverbs or empty sentences.
    - Do not repeat the user's question.
-2. Every fix or change: bump version with SemVer. Start commit message with `vX.Y.Z`.
-3. Every version: add release notes to `update.md`.
-4. Every version: update this file (`handover.md`).
-5. Every fix or change: commit and push to `main`.
-6. Use GitHub-hosted runners (GitHub Actions) if CI is needed.
+2. Follow Semantic Versioning.
+3. Every fix or change: publish a pre-release version `X.Y.Z-rc.N` in `VERSION`.
+4. Every pre-release: create and push git tag `vX.Y.Z-rc.N`. Add notes to `update.md`.
+5. Production release `X.Y.Z`: only when the user asks. It concludes the pre-releases before it.
+   Write all concluded changes into `releases.md` with the version.
+6. After every fix or change: update this file (`handover.md`).
+7. After every fix or change: commit and push to `main`.
+8. CI: GitHub-hosted runner if the repository is public (it is). Self-hosted runner if private.
+
+## Release procedure
+1. Set `VERSION` (for example `0.6.2-rc.1`). Next rc of the same version: `-rc.2`.
+2. Add the entry to `update.md`. Update this file.
+3. Commit with message `vX.Y.Z-rc.N: <summary>`. Push `main`.
+4. Run `git tag vX.Y.Z-rc.N && git push origin vX.Y.Z-rc.N`.
+5. CI runs on the tag. After the tests pass, the `release` job publishes a GitHub pre-release.
+6. Production: set `VERSION` to `X.Y.Z`, write `releases.md`, commit, push, tag `vX.Y.Z`.
 
 ## Next steps
 - User: run `sudo ./scripts/install.sh --provider ollama` on the P620 host and test.

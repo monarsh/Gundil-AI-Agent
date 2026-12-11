@@ -1,6 +1,14 @@
-# Release Notes
+# Pre-release Notes
 
-Versioning follows Semantic Versioning (MAJOR.MINOR.PATCH).
+Every fix or change is published as a pre-release `vX.Y.Z-rc.N` with a git tag.
+Production releases (`vX.Y.Z`) are made only when the user asks. They are listed in `releases.md`.
+Versions v0.1.0 to v0.6.0 were made before this rule. They have no tags.
+
+## v0.6.1-rc.1 — 2026-12-11
+- Adopt the pre-release workflow: each change gets a `vX.Y.Z-rc.N` version and a git tag.
+- Add `releases.md` for production release notes.
+- CI: also run on `v*` tags. After the tests pass, publish a GitHub Release for the tag.
+  A tag with `-` (for example `-rc.1`) is published as a pre-release.
 
 ## v0.6.0 — 2026-12-08
 - Add CPU mode. `install.sh --cpu` runs local models on the CPU only. No GPU or NVIDIA driver needed.
